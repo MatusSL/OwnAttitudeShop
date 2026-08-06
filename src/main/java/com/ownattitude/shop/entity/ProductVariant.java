@@ -1,4 +1,4 @@
-package com.ownattitude.shop.product;
+package com.ownattitude.shop.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -41,9 +41,6 @@ public class ProductVariant {
     @Column(name = "color_name", nullable = false, length = 80)
     private String colorName;
 
-    @Column(nullable = false, precision = 12, scale = 2)
-    private BigDecimal price;
-
     @Column(name = "stock_quantity", nullable = false)
     private int stockQuantity = 0;
 
@@ -58,13 +55,11 @@ public class ProductVariant {
             Product product,
             String sku,
             String sizeCode,
-            String colorName,
-            BigDecimal price
+            String colorName
     ) {
         this.product = product;
         this.sku = sku;
         this.sizeCode = sizeCode;
         this.colorName = colorName;
-        this.price = price;
     }
 }

@@ -1,4 +1,4 @@
-package com.ownattitude.shop.product;
+package com.ownattitude.shop.entity;
 
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -25,6 +26,9 @@ public class Product {
     @Column(nullable = false, length = 200)
     private String name;
 
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
+
     @Column
     private String description;
 
@@ -35,15 +39,17 @@ public class Product {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public Product(String slug, String name, String description) {
+    public Product(String name, String slug, BigDecimal price, String description) {
         this.slug = slug;
         this.name = name;
         this.description = description;
+        this.price = price;
     }
 
-    public void updateDetails(String name, String description) {
+    public void updateDetails(String name, String description, BigDecimal price) {
         this.name = name;
         this.description = description;
+        this.price = price;
     }
 
     public void deactivate() {

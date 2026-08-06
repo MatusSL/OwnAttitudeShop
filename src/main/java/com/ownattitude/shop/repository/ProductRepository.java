@@ -1,5 +1,6 @@
-package com.ownattitude.shop.product;
+package com.ownattitude.shop.repository;
 
+import com.ownattitude.shop.entity.Product;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
