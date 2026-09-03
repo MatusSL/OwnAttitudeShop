@@ -1,0 +1,133 @@
+package com.ownattitude.shop.service.image;
+
+import com.ownattitude.shop.dto.ProductImageResponse;
+import com.ownattitude.shop.entity.Product;
+import com.ownattitude.shop.entity.ProductImage;
+import com.ownattitude.shop.enums.ProductImageType;
+import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.repository.ProductImageRepository;
+import com.ownattitude.shop.repository.ProductRepository;
+import com.ownattitude.shop.repository.storage.ImageObjectNotFoundException;
+import com.ownattitude.shop.repository.storage.ImageStorageRepository;
+import com.ownattitude.shop.request.AddProductImageRequest;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.io.IOException;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class ProductImageService implements IProductImageService {
+    private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/avif"
+    );
+
+    private final ProductImageRepository productImageRepository;
+    private final ProductRepository productRepository;
+    private final ImageStorageRepository imageStorageRepository;
+
+    @Override
+    @Transactional
+    public ProductImageResponse upload(
+            UUID productId,
+            AddProductImageRequest request,
+            MultipartFile file
+    ) {
+        validate(file);
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product with id " + productId + " not found"));
+
+        if (request.getType() == ProductImageType.COVER
+                && productImageRepository.existsByProductIdAndType(productId, ProductImageType.COVER)) {
+            throw new ResourceAlreadyExists("Product with id " + productId + " already has a cover image");
+        }
+
+        ProductImage image = new ProductImage();
+        image.setProduct(product);
+        image.setType(request.getType());
+        image.setFileName(safeFileName(file));
+        image.setFileType(file.getContentType());
+        image.setAltText(request.getAltText());
+        image.setSortOrder(request.getSortOrder());
+        image = productImageRepository.saveAndFlush(image);
+
+        try {
+            imageStorageRepository.save(objectKey(productId, image.getId()), file.getBytes(), image.getFileType());
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Could not read uploaded image", e);
+        }
+
+        return toResponse(image);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductImageContent getContent(UUID productId, UUID imageId) {
+        ProductImage image = findImage(productId, imageId);
+        try {
+            ImageStorageRepository.StoredImage storedImage = imageStorageRepository.get(objectKey(productId, imageId));
+            String contentType = storedImage.contentType() == null ? image.getFileType() : storedImage.contentType();
+            return new ProductImageContent(storedImage.content(), contentType, image.getFileName());
+        } catch (ImageObjectNotFoundException e) {
+            throw new ResourceNotFoundException("Content for image with id " + imageId + " not found");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void delete(UUID productId, UUID imageId) {
+        ProductImage image = findImage(productId, imageId);
+        imageStorageRepository.delete(objectKey(productId, imageId));
+        productImageRepository.delete(image);
+    }
+
+    private ProductImage findImage(UUID productId, UUID imageId) {
+        return productImageRepository.findByIdAndProductId(imageId, productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Image with id " + imageId + " not found"));
+    }
+
+    private void validate(MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image file must not be empty");
+        }
+        if (!ALLOWED_CONTENT_TYPES.contains(file.getContentType())) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported image content type");
+        }
+    }
+
+    private String safeFileName(MultipartFile file) {
+        String name = file.getOriginalFilename();
+        if (name == null || name.isBlank()) {
+            return "image";
+        }
+        String normalized = name.replace('\\', '/');
+        String safeName = normalized.substring(normalized.lastIndexOf('/') + 1);
+        return safeName.length() <= 255 ? safeName : safeName.substring(safeName.length() - 255);
+    }
+
+    private String objectKey(UUID productId, UUID imageId) {
+        return "products/" + productId + "/images/" + imageId;
+    }
+
+    private ProductImageResponse toResponse(ProductImage image) {
+        return new ProductImageResponse(
+                image.getId(),
+                image.getFileName(),
+                image.getFileType(),
+                image.getType(),
+                image.getAltText(),
+                image.getSortOrder(),
+                null
+        );
+    }
+}

@@ -1,21 +1,21 @@
 package com.ownattitude.shop.service.product;
 
+import com.ownattitude.shop.dto.ProductDto;
+import com.ownattitude.shop.dto.ProductWithCoverDto;
 import com.ownattitude.shop.enums.ProductCategory;
-import com.ownattitude.shop.enums.ProductSize;
-import com.ownattitude.shop.model.Product;
 import com.ownattitude.shop.request.AddProductRequest;
 
 import java.util.List;
 import java.util.UUID;
 
 public interface IProductService {
-    List<Product> getAllActiveProducts();
-    List<Product> getActiveProductsByCategory(ProductCategory category);
-    List<Product> getActiveProductsBySize(ProductSize size);
-    Product getProductById(UUID productId);
+    ProductDto getProductById(UUID id);
+    List<ProductWithCoverDto> getAllProducts();
+    List<ProductDto> getAllProductsByCategory(ProductCategory category);
 
-    Product saveProduct(AddProductRequest request);
+    UUID addProduct(AddProductRequest requestProduct);
 
-    void deleteProductById(UUID productId);
-    void deactivateProductById(UUID productId);
+    void updateProduct(AddProductRequest product, UUID id);
+
+    void deleteProductById(UUID id);
 }
