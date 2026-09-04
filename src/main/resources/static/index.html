@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Own Attitude Shop</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="site-header">
+    <a class="brand" href="/">OWN ATTITUDE</a>
+    <p>Product API playground</p>
+</header>
+
+<main>
+    <section class="hero">
+        <div>
+            <p class="eyebrow">Catalog manager</p>
+            <h1>Build your next drop.</h1>
+            <p class="intro">Add products through the API and see the current catalog instantly.</p>
+        </div>
+        <button id="refreshButton" class="secondary-button" type="button">Refresh products</button>
+    </section>
+
+    <section class="workspace">
+        <aside class="panel form-panel">
+            <div class="section-heading">
+                <p class="eyebrow">New product</p>
+                <h2>Add to catalog</h2>
+            </div>
+
+            <form id="productForm">
+                <label>
+                    Product name
+                    <input name="name" type="text" placeholder="Core Hoodie" required maxlength="120">
+                </label>
+
+                <div class="form-row">
+                    <label>
+                        Price (€)
+                        <input name="price" type="number" min="0.01" step="0.01" placeholder="59.90" required>
+                    </label>
+                    <label>
+                        Stock
+                        <input name="stock" type="number" min="0" step="1" placeholder="10" required>
+                    </label>
+                </div>
+
+                <div class="form-row">
+                    <label>
+                        Category
+                        <select name="category" required>
+                            <option value="TSHIRT">T-shirt</option>
+                            <option value="HOODIE">Hoodie</option>
+                            <option value="SWEATPANTS">Sweatpants</option>
+                            <option value="CAP">Cap</option>
+                            <option value="HAT">Hat</option>
+                            <option value="ACCESSORY">Accessory</option>
+                        </select>
+                    </label>
+                    <label>
+                        Size
+                        <select name="size" required>
+                            <option value="SMALL">Small</option>
+                            <option value="MEDIUM" selected>Medium</option>
+                            <option value="LARGE">Large</option>
+                            <option value="XLARGE">X-Large</option>
+                            <option value="XXLARGE">XX-Large</option>
+                        </select>
+                    </label>
+                </div>
+
+                <label>
+                    Weight (kg)
+                    <input name="weight" type="number" min="0.01" step="0.01" placeholder="0.45" required>
+                </label>
+
+                <label>
+                    Description
+                    <textarea name="description" rows="4" placeholder="Heavyweight cotton hoodie" required maxlength="500"></textarea>
+                </label>
+
+                <label>
+                    Product images
+                    <input id="productImages" name="images" type="file"
+                           accept="image/jpeg,image/png,image/webp,image/avif" multiple required>
+                    <span class="field-hint">The first image becomes the cover; the rest become gallery images.</span>
+                </label>
+                <div id="imageSelection" class="image-selection" aria-live="polite"></div>
+
+                <button id="submitButton" class="primary-button" type="submit">Add product &amp; images</button>
+                <p id="formMessage" class="message" role="status" aria-live="polite"></p>
+            </form>
+        </aside>
+
+        <section class="catalog-panel">
+            <div class="catalog-toolbar">
+                <div class="section-heading">
+                    <p class="eyebrow">Live API data</p>
+                    <h2>Products <span id="productCount" class="count">0</span></h2>
+                </div>
+                <label class="filter-label">
+                    Filter
+                    <select id="categoryFilter">
+                        <option value="">All categories</option>
+                        <option value="TSHIRT">T-shirts</option>
+                        <option value="HOODIE">Hoodies</option>
+                        <option value="SWEATPANTS">Sweatpants</option>
+                        <option value="CAP">Caps</option>
+                        <option value="HAT">Hats</option>
+                        <option value="ACCESSORY">Accessories</option>
+                    </select>
+                </label>
+            </div>
+
+            <p id="catalogMessage" class="message" role="status" aria-live="polite"></p>
+            <div id="productGrid" class="product-grid"></div>
+        </section>
+    </section>
+</main>
+
+<template id="productCardTemplate">
+    <article class="product-card">
+        <div class="product-image-wrap">
+            <img class="product-image" alt="">
+            <div class="image-placeholder">NO IMAGE</div>
+            <span class="category-badge"></span>
+        </div>
+        <div class="product-info">
+            <div>
+                <h3 class="product-name"></h3>
+                <p class="product-description"></p>
+            </div>
+            <div class="product-meta">
+                <strong class="product-price"></strong>
+                <span class="product-stock"></span>
+            </div>
+        </div>
+    </article>
+</template>
+
+<script src="/app.js" defer></script>
+</body>
+</html>

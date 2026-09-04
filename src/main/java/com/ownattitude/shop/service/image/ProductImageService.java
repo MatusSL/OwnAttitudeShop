@@ -8,7 +8,7 @@ import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.ProductImageRepository;
 import com.ownattitude.shop.repository.ProductRepository;
-import com.ownattitude.shop.repository.storage.ImageObjectNotFoundException;
+import com.ownattitude.shop.exceptions.ImageObjectNotFoundException;
 import com.ownattitude.shop.repository.storage.ImageStorageRepository;
 import com.ownattitude.shop.request.AddProductImageRequest;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +42,7 @@ public class ProductImageService implements IProductImageService {
             UUID productId,
             AddProductImageRequest request,
             MultipartFile file
-    ) {
+    ) throws ResourceAlreadyExists, ResourceNotFoundException {
         validate(file);
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product with id " + productId + " not found"));
@@ -72,7 +72,7 @@ public class ProductImageService implements IProductImageService {
 
     @Override
     @Transactional(readOnly = true)
-    public ProductImageContent getContent(UUID productId, UUID imageId) {
+    public ProductImageContent getContent(UUID productId, UUID imageId) throws ResourceNotFoundException{
         ProductImage image = findImage(productId, imageId);
         try {
             ImageStorageRepository.StoredImage storedImage = imageStorageRepository.get(objectKey(productId, imageId));
@@ -91,7 +91,7 @@ public class ProductImageService implements IProductImageService {
         productImageRepository.delete(image);
     }
 
-    private ProductImage findImage(UUID productId, UUID imageId) {
+    private ProductImage findImage(UUID productId, UUID imageId) throws ResourceNotFoundException, ResponseStatusException {
         return productImageRepository.findByIdAndProductId(imageId, productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Image with id " + imageId + " not found"));
     }

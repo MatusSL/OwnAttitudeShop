@@ -11,7 +11,7 @@ import java.util.UUID;
 public interface IProductService {
     ProductDto getProductById(UUID id);
     List<ProductWithCoverDto> getAllProducts();
-    List<ProductDto> getAllProductsByCategory(ProductCategory category);
+    List<ProductWithCoverDto> getAllProductsByCategory(ProductCategory category);
 
     UUID addProduct(AddProductRequest requestProduct);
 

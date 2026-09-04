@@ -2,7 +2,7 @@ package com.ownattitude.shop.controller;
 
 import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
-import com.ownattitude.shop.repository.storage.ImageStorageException;
+import com.ownattitude.shop.exceptions.ImageStorageException;
 import com.ownattitude.shop.response.ApiResponse;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;

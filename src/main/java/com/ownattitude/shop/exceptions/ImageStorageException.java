@@ -1,4 +1,4 @@
-package com.ownattitude.shop.repository.storage;
+package com.ownattitude.shop.exceptions;
 
 public class ImageStorageException extends RuntimeException {
     public ImageStorageException(String operation, String objectKey, Throwable cause) {

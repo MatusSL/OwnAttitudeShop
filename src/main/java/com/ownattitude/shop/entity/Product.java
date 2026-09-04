@@ -42,9 +42,9 @@ public class Product {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
 
-    @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "product_size")
     private ProductSize size;
 
     @Column(nullable = false, precision = 10, scale = 2)
@@ -56,9 +56,9 @@ public class Product {
     @Column(nullable = false)
     private String description;
 
-    @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "product_category")
     private ProductCategory category;
 
     @CreationTimestamp

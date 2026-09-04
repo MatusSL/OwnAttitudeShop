@@ -6,6 +6,7 @@ import com.ownattitude.shop.dto.ProductWithCoverDto;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductCategory;
+import com.ownattitude.shop.enums.ProductImageType;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.model.ProductWithCover;
 import com.ownattitude.shop.repository.ProductRepository;
@@ -13,8 +14,6 @@ import com.ownattitude.shop.request.AddProductRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -39,18 +38,18 @@ public class ProductService implements IProductService {
     @Override
     public List<ProductWithCoverDto> getAllProducts() {
         return productRepository
-                .findAllWithCover()
+                .findAllWithCover(ProductImageType.COVER)
                 .stream()
                 .map(this::toProductWithCoverDto)
                 .toList();
     }
 
     @Override
-    public List<ProductDto> getAllProductsByCategory(ProductCategory category) {
+    public List<ProductWithCoverDto> getAllProductsByCategory(ProductCategory category) {
         return productRepository
-                .findAllByCategory(category)
+                .findAllByCategoryWithCover(category,  ProductImageType.COVER)
                 .stream()
-                .map(product -> toProductDto(product, false))
+                .map(this::toProductWithCoverDto)
                 .toList();
     }
 

@@ -1,4 +1,4 @@
-package com.ownattitude.shop.repository.storage;
+package com.ownattitude.shop.exceptions;
 
 public class ImageObjectNotFoundException extends RuntimeException {
     public ImageObjectNotFoundException(String objectKey, Throwable cause) {

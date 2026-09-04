@@ -16,16 +16,16 @@ public class S3StorageConfiguration {
     @Bean
     S3Client s3Client(S3StorageProperties properties) {
         var builder = S3Client.builder()
-                .region(Region.of(properties.region()))
+                .region(Region.of(properties.getRegion()))
                 .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(properties.accessKey(), properties.secretKey())
+                        AwsBasicCredentials.create(properties.getAccessKey(), properties.getSecretKey())
                 ))
                 .serviceConfiguration(S3Configuration.builder()
-                        .pathStyleAccessEnabled(properties.pathStyleAccess())
+                        .pathStyleAccessEnabled(properties.getPathStyleAccess())
                         .build());
 
-        if (properties.endpoint() != null) {
-            builder.endpointOverride(properties.endpoint());
+        if (properties.getEndpoint() != null) {
+            builder.endpointOverride(properties.getEndpoint());
         }
 
         return builder.build();

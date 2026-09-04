@@ -2,6 +2,7 @@ package com.ownattitude.shop.repository;
 
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.enums.ProductCategory;
+import com.ownattitude.shop.enums.ProductImageType;
 import com.ownattitude.shop.model.ProductWithCover;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,9 +20,9 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
         )
         FROM Product product
         LEFT JOIN product.images image
-            ON image.type = com.ownattitude.shop.enums.ProductImageType.COVER
+            ON image.type = :coverType
     """)
-    List<ProductWithCover> findAllWithCover();
+    List<ProductWithCover> findAllWithCover(@Param("coverType") ProductImageType coverType);
 
     @EntityGraph(attributePaths = "images")
     @Query("""
@@ -31,5 +32,17 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     """)
     Optional<Product> findByIdWithAllImages(@Param("id") UUID id);
 
-    List<Product> findAllByCategory(ProductCategory category);
+    @Query("""
+        SELECT new com.ownattitude.shop.model.ProductWithCover(
+            product, image
+        )
+        FROM Product product
+        LEFT JOIN product.images image
+            ON image.type = :coverType
+        WHERE product.category = :category
+    """)
+    List<ProductWithCover> findAllByCategoryWithCover(
+            @Param("category") ProductCategory category,
+            @Param("coverType") ProductImageType coverType
+    );
 }

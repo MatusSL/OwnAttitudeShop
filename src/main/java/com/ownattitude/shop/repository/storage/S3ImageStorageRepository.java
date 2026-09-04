@@ -1,6 +1,8 @@
 package com.ownattitude.shop.repository.storage;
 
 import com.ownattitude.shop.config.S3StorageProperties;
+import com.ownattitude.shop.exceptions.ImageObjectNotFoundException;
+import com.ownattitude.shop.exceptions.ImageStorageException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import software.amazon.awssdk.core.exception.SdkException;
@@ -19,10 +21,10 @@ public class S3ImageStorageRepository implements ImageStorageRepository {
     private final S3StorageProperties properties;
 
     @Override
-    public void save(String objectKey, byte[] content, String contentType) {
+    public void save(String objectKey, byte[] content, String contentType) throws ImageStorageException {
         try {
             PutObjectRequest request = PutObjectRequest.builder()
-                    .bucket(properties.bucket())
+                    .bucket(properties.getBucket())
                     .key(objectKey)
                     .contentType(contentType)
                     .build();
@@ -34,10 +36,10 @@ public class S3ImageStorageRepository implements ImageStorageRepository {
     }
 
     @Override
-    public StoredImage get(String objectKey) {
+    public StoredImage get(String objectKey) throws ImageStorageException, ImageObjectNotFoundException {
         try {
             var response = s3Client.getObjectAsBytes(GetObjectRequest.builder()
-                    .bucket(properties.bucket())
+                    .bucket(properties.getBucket())
                     .key(objectKey)
                     .build());
             return new StoredImage(response.asByteArray(), response.response().contentType());
@@ -54,10 +56,10 @@ public class S3ImageStorageRepository implements ImageStorageRepository {
     }
 
     @Override
-    public void delete(String objectKey) {
+    public void delete(String objectKey) throws ImageStorageException {
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder()
-                    .bucket(properties.bucket())
+                    .bucket(properties.getBucket())
                     .key(objectKey)
                     .build());
         } catch (SdkException e) {

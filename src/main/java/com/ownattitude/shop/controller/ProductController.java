@@ -1,7 +1,6 @@
 package com.ownattitude.shop.controller;
 
 import com.ownattitude.shop.dto.ProductDto;
-import com.ownattitude.shop.dto.ProductWithCoverDto;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.response.ApiResponse;

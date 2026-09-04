@@ -68,6 +68,21 @@ class ProductApiEndToEndTests {
     }
 
     @Test
+    void servesProductTestUi() throws Exception {
+        HttpResponse<String> response = send("GET", "/", null);
+
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(value ->
+                assertThat(value).contains("text/html")
+        );
+        assertThat(response.body()).contains(
+                "Product API playground",
+                "id=\"productForm\"",
+                "id=\"productImages\""
+        );
+    }
+
+    @Test
     void listsProductsWithTheirCoverImage() throws Exception {
         Product first = saveProduct("Core Tee", ProductCategory.TSHIRT, 12);
         addImage(first, ProductImageType.GALLERY, 2, "Back view");
@@ -121,15 +136,22 @@ class ProductApiEndToEndTests {
 
     @Test
     void filtersProductsByCategory() throws Exception {
-        saveProduct("Core Tee", ProductCategory.TSHIRT, 12);
+        Product tee = saveProduct("Core Tee", ProductCategory.TSHIRT, 12);
+        addImage(tee, ProductImageType.COVER, 0, "Core Tee cover");
+        productRepository.saveAndFlush(tee);
         saveProduct("Logo Cap", ProductCategory.CAP, 8);
 
         HttpResponse<String> response = send("GET", PRODUCTS_PATH + "/category/TSHIRT", null);
 
         assertThat(response.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(JsonPath.<Integer>read(response.body(), "$.data.length()")).isEqualTo(1);
-        assertThat(JsonPath.<String>read(response.body(), "$.data[0].name")).isEqualTo("Core Tee");
-        assertThat(JsonPath.<String>read(response.body(), "$.data[0].category")).isEqualTo("TSHIRT");
+        assertThat(JsonPath.<String>read(response.body(), "$.data[0].product.name")).isEqualTo("Core Tee");
+        assertThat(JsonPath.<String>read(response.body(), "$.data[0].product.category")).isEqualTo("TSHIRT");
+        assertThat(JsonPath.<String>read(response.body(), "$.data[0].productImage.type")).isEqualTo("COVER");
+        String coverId = JsonPath.read(response.body(), "$.data[0].productImage.id");
+        assertThat(JsonPath.<String>read(response.body(), "$.data[0].productImage.contentUrl"))
+                .endsWith("/products/" + tee.getId() + "/images/"
+                        + coverId + "/content");
     }
 
     @Test
