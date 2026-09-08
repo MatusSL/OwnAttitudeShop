@@ -3,8 +3,10 @@ package com.ownattitude.shop.controller;
 import com.ownattitude.shop.dto.ProductDto;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
+import com.ownattitude.shop.request.UpdateProductRequest;
 import com.ownattitude.shop.response.ApiResponse;
 import com.ownattitude.shop.service.product.IProductService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -52,7 +54,7 @@ public class ProductController {
     }
 
     @PostMapping("/")
-    public ResponseEntity<ApiResponse> addProduct(@RequestBody AddProductRequest requestProduct) {
+    public ResponseEntity<ApiResponse> addProduct(@RequestBody @Valid AddProductRequest requestProduct) {
         UUID productId = productService.addProduct(requestProduct);
         return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse(
                 HttpStatus.CREATED,
@@ -61,12 +63,25 @@ public class ProductController {
         ));
     }
 
-    @PatchMapping("/{id}")
-    public ResponseEntity<ApiResponse> updateProduct(
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse> replaceProduct(
             @PathVariable UUID id,
-            @RequestBody AddProductRequest requestProduct
+            @RequestBody @Valid AddProductRequest requestProduct
     ) {
-        productService.updateProduct(requestProduct, id);
+        productService.replaceProduct(requestProduct, id);
+        return ResponseEntity.ok(new ApiResponse(
+                HttpStatus.OK,
+                requestProduct,
+                "success"
+        ));
+    }
+
+    @PatchMapping("/{id}")
+    public ResponseEntity<ApiResponse> patchProduct(
+            @PathVariable UUID id,
+            @RequestBody @Valid UpdateProductRequest requestProduct
+    ) {
+        productService.patchProduct(requestProduct, id);
         return ResponseEntity.ok(new ApiResponse(
                 HttpStatus.OK,
                 requestProduct,

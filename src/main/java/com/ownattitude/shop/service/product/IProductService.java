@@ -4,6 +4,7 @@ import com.ownattitude.shop.dto.ProductDto;
 import com.ownattitude.shop.dto.ProductWithCoverDto;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
+import com.ownattitude.shop.request.UpdateProductRequest;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,7 +16,9 @@ public interface IProductService {
 
     UUID addProduct(AddProductRequest requestProduct);
 
-    void updateProduct(AddProductRequest product, UUID id);
+    void replaceProduct(AddProductRequest product, UUID id);
+
+    void patchProduct(UpdateProductRequest product, UUID id);
 
     void deleteProductById(UUID id);
 }

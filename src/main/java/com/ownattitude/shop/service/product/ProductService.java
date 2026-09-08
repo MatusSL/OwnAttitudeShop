@@ -11,6 +11,7 @@ import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.model.ProductWithCover;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.request.AddProductRequest;
+import com.ownattitude.shop.request.UpdateProductRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -106,15 +107,10 @@ public class ProductService implements IProductService {
 
 
     @Override
-    public void updateProduct(AddProductRequest product, UUID id) {
-        log.info("Attempting to update product with id: {} to {}", id, product);
+    public void replaceProduct(AddProductRequest product, UUID id) {
+        log.info("Attempting to replace product with id: {} with {}", id, product);
 
-        Product oldProduct = productRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found",
-                        "product",
-                        id.toString()
-                ));
+        Product oldProduct = findProduct(id);
 
         oldProduct.setName(product.getName());
         oldProduct.setPrice(product.getPrice());
@@ -125,7 +121,48 @@ public class ProductService implements IProductService {
         oldProduct.setCategory(product.getCategory());
 
         productRepository.save(oldProduct);
-        log.info("Product with id {} successfully updated", id);
+        log.info("Product with id {} successfully replaced", id);
+    }
+
+    @Override
+    public void patchProduct(UpdateProductRequest product, UUID id) {
+        log.info("Attempting to patch product with id: {} with {}", id, product);
+
+        Product oldProduct = findProduct(id);
+
+        if (product.getName() != null) {
+            oldProduct.setName(product.getName());
+        }
+        if (product.getPrice() != null) {
+            oldProduct.setPrice(product.getPrice());
+        }
+        if (product.getSize() != null) {
+            oldProduct.setSize(product.getSize());
+        }
+        if (product.getWeight() != null) {
+            oldProduct.setWeight(product.getWeight());
+        }
+        if (product.getStock() != null) {
+            oldProduct.setStock(product.getStock());
+        }
+        if (product.getDescription() != null) {
+            oldProduct.setDescription(product.getDescription());
+        }
+        if (product.getCategory() != null) {
+            oldProduct.setCategory(product.getCategory());
+        }
+
+        productRepository.save(oldProduct);
+        log.info("Product with id {} successfully patched", id);
+    }
+
+    private Product findProduct(UUID id) {
+        return productRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found",
+                        "product",
+                        id.toString()
+                ));
     }
 
     @Override
