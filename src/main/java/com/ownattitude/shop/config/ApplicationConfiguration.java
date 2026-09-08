@@ -32,7 +32,7 @@ public class ApplicationConfiguration {
     @Bean
     public UserDetailsService userDetailsService() throws UsernameNotFoundException {
         return username -> userRepository.findByEmail(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User " + username + " found"));
+                .orElseThrow(() -> new UsernameNotFoundException("User " + username + " not found"));
     }
 
     @Bean

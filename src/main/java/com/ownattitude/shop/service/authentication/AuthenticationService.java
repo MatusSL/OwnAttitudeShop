@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -25,8 +26,8 @@ public class AuthenticationService implements IAuthenticationService {
     private final AuthenticationManager authManager;
 
     @Override
-    public String login(LoginRequest loginRequest) {
-        log.info("Starting login attempt for user {}", loginRequest.getEmail());
+    public String login(LoginRequest loginRequest) throws AuthenticationException {
+        log.info("Starting login attempt for user");
 
         Authentication authentication = authManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
@@ -51,7 +52,7 @@ public class AuthenticationService implements IAuthenticationService {
 
     @Override
     public String signUp(SignUpRequest signUpRequest) throws ResourceNotFoundException {
-        log.info("Starting sign up attempt for user {}", signUpRequest.getEmail());
+        log.info("Starting sign up attempt for user");
 
         User user = new User();
         user.setDisplayName(signUpRequest.getName());

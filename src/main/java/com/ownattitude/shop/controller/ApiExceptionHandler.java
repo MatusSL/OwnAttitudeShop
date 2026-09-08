@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -53,6 +54,15 @@ public class ApiExceptionHandler {
                 .log("Unexpected exception occurred while processing request");
 
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ApiResponse> handleAuthentication(AuthenticationException exception) {
+        log.atError()
+                .addKeyValue("status", HttpStatus.UNAUTHORIZED.value())
+                .setCause(exception)
+                .log("Authentication failed, invalid email or password");
+        return response(HttpStatus.UNAUTHORIZED, "Invalid email or password");
     }
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {
