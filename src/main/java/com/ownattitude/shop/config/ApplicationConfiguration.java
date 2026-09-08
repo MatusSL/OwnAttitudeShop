@@ -1,6 +1,5 @@
 package com.ownattitude.shop.config;
 
-import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.UserRepository;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -33,7 +32,7 @@ public class ApplicationConfiguration {
     @Bean
     public UserDetailsService userDetailsService() throws UsernameNotFoundException {
         return username -> userRepository.findByEmail(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User "+ username +" found"));
+                .orElseThrow(() -> new UsernameNotFoundException("User " + username + " found"));
     }
 
     @Bean

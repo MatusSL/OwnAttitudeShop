@@ -8,15 +8,17 @@ import com.ownattitude.shop.request.LoginRequest;
 import com.ownattitude.shop.request.SignUpRequest;
 import com.ownattitude.shop.service.jwt.JwtService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
-public class AuthenticationService implements  IAuthenticationService {
+public class AuthenticationService implements IAuthenticationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
@@ -24,6 +26,8 @@ public class AuthenticationService implements  IAuthenticationService {
 
     @Override
     public String login(LoginRequest loginRequest) {
+        log.info("Starting login attempt for user {}", loginRequest.getEmail());
+
         Authentication authentication = authManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         loginRequest.getEmail(),
@@ -32,17 +36,31 @@ public class AuthenticationService implements  IAuthenticationService {
         );
 
         User user = (User) authentication.getPrincipal();
+
+        if (user == null) {
+            log.atError()
+                    .addKeyValue("email", loginRequest.getEmail())
+                    .log("Failed to get valid principal for user");
+
+            throw new RuntimeException("Invalid email or password");
+        }
+
+        log.info("User {} successfully logged in", user.getId());
         return jwtService.generateToken(user);
     }
 
     @Override
     public String signUp(SignUpRequest signUpRequest) throws ResourceNotFoundException {
+        log.info("Starting sign up attempt for user {}", signUpRequest.getEmail());
+
         User user = new User();
         user.setDisplayName(signUpRequest.getName());
         user.setPasswordHash(passwordEncoder.encode(signUpRequest.getPassword()));
         user.setEmail(signUpRequest.getEmail());
         user.setRole(Role.USER);
         userRepository.save(user);
+
+        log.info("User {} signed up, generating JWT token", user.getId());
         return jwtService.generateToken(user);
     }
 }

@@ -9,7 +9,8 @@ public class SignUpRequest {
     @NotBlank
     String name;
 
-    @Email @NotBlank
+    @Email
+    @NotBlank
     String email;
 
     @NotBlank

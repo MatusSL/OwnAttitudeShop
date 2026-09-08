@@ -4,14 +4,15 @@ import com.ownattitude.shop.dto.ProductImageResponse;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductImageType;
+import com.ownattitude.shop.exceptions.ImageObjectNotFoundException;
 import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.ProductImageRepository;
 import com.ownattitude.shop.repository.ProductRepository;
-import com.ownattitude.shop.exceptions.ImageObjectNotFoundException;
 import com.ownattitude.shop.repository.storage.ImageStorageRepository;
 import com.ownattitude.shop.request.AddProductImageRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.util.Set;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProductImageService implements IProductImageService {
@@ -43,13 +45,23 @@ public class ProductImageService implements IProductImageService {
             AddProductImageRequest request,
             MultipartFile file
     ) throws ResourceAlreadyExists, ResourceNotFoundException {
+        log.info("Attempting to upload products image with id: {}", productId);
+
         validate(file);
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException("Product with id " + productId + " not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found",
+                        "image",
+                        productId.toString()
+                ));
 
         if (request.getType() == ProductImageType.COVER
                 && productImageRepository.existsByProductIdAndType(productId, ProductImageType.COVER)) {
-            throw new ResourceAlreadyExists("Product with id " + productId + " already has a cover image");
+            throw new ResourceAlreadyExists(
+                    "Product already has a cover image",
+                    "image",
+                    productId.toString()
+            );
         }
 
         ProductImage image = new ProductImage();
@@ -67,41 +79,55 @@ public class ProductImageService implements IProductImageService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Could not read uploaded image", e);
         }
 
+        log.info("Product image with id {} successfully uploaded", image.getId());
         return toResponse(image);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public ProductImageContent getContent(UUID productId, UUID imageId) throws ResourceNotFoundException{
+    public ProductImageContent getContent(UUID productId, UUID imageId) throws ResourceNotFoundException {
         ProductImage image = findImage(productId, imageId);
         try {
             ImageStorageRepository.StoredImage storedImage = imageStorageRepository.get(objectKey(productId, imageId));
             String contentType = storedImage.contentType() == null ? image.getFileType() : storedImage.contentType();
             return new ProductImageContent(storedImage.content(), contentType, image.getFileName());
         } catch (ImageObjectNotFoundException e) {
-            throw new ResourceNotFoundException("Content for image with id " + imageId + " not found");
+            throw new ResourceNotFoundException(
+                    "Content for image not found",
+                    "image",
+                    imageId.toString()
+            );
         }
     }
 
     @Override
     @Transactional
     public void delete(UUID productId, UUID imageId) {
+        log.info("Attempting to delete image with id: {}", imageId);
+
         ProductImage image = findImage(productId, imageId);
         imageStorageRepository.delete(objectKey(productId, imageId));
         productImageRepository.delete(image);
+        log.info("Product image with id {} successfully deleted", imageId);
     }
 
     private ProductImage findImage(UUID productId, UUID imageId) throws ResourceNotFoundException, ResponseStatusException {
         return productImageRepository.findByIdAndProductId(imageId, productId)
-                .orElseThrow(() -> new ResourceNotFoundException("Image with id " + imageId + " not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Image not found",
+                        "image",
+                        imageId.toString()
+                ));
     }
 
     private void validate(MultipartFile file) {
         if (file.isEmpty()) {
+            log.warn("Failed to validate because its empty, file: {}", file);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image file must not be empty");
         }
         if (!ALLOWED_CONTENT_TYPES.contains(file.getContentType())) {
-            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported image content type");
+            log.warn("Failed to validate because it is not a valid content type: {}", file.getContentType());
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported image content type " + file.getContentType());
         }
     }
 

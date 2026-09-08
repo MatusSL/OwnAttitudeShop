@@ -20,36 +20,39 @@ public class SecurityConfig {
     private final AuthenticationProvider authProvider;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        http
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+        return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/api/v1/products/**")
-                    .permitAll()
-
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/**")
+                        // ----- /products/ -----
+                        .requestMatchers(HttpMethod.GET, "/api/v1/products/**")
                         .permitAll()
 
-                .requestMatchers(HttpMethod.GET, "/api/v1/demo/**")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
+                        .hasAuthority("ADMIN")
+
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
+                        .hasAuthority("ADMIN")
+
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/products/**")
+                        .hasAuthority("ADMIN")
+
+                        // ----- /auth/ -----
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/**")
                         .permitAll()
 
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
-                    .hasAuthority("ADMIN")
+                        // ----- /demo/ -----
+                        .requestMatchers(HttpMethod.GET, "/api/v1/demo/**")
+                        .permitAll()
 
-                .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
-                    .hasAuthority("ADMIN")
 
-                .requestMatchers(HttpMethod.DELETE, "/api/v1/products/**")
-                    .hasAuthority("ADMIN")
-
-                .anyRequest().authenticated()
-        )
-                .sessionManagement(sessionManagement ->
-                    sessionManagement.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                        .anyRequest().authenticated()
+                )
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .authenticationProvider(authProvider)
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
-
-        return http.build();
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .build();
     }
 }

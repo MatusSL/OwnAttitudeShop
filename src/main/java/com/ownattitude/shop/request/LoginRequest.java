@@ -6,7 +6,8 @@ import lombok.Data;
 
 @Data
 public class LoginRequest {
-    @Email @NotBlank
+    @Email
+    @NotBlank
     String email;
 
     @NotBlank

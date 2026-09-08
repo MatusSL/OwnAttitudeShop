@@ -6,12 +6,7 @@ import com.ownattitude.shop.response.ApiResponse;
 import com.ownattitude.shop.service.image.IProductImageService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.CacheControl;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -36,7 +31,8 @@ public class ProductImageController {
         image.setContentUrl(ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{imageId}/content")
                 .buildAndExpand(image.getId())
-                .toUriString());
+                .toUriString()
+        );
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse(HttpStatus.CREATED, image, "success"));

@@ -11,14 +11,15 @@ import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.model.ProductWithCover;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.request.AddProductRequest;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProductService implements IProductService {
@@ -32,7 +33,11 @@ public class ProductService implements IProductService {
         return productRepository
                 .findByIdWithAllImages(id)
                 .map(product -> toProductDto(product, true))
-                .orElseThrow(() -> new ResourceNotFoundException("Product with id " + id + " not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found",
+                        "product",
+                        id.toString()
+                ));
     }
 
     @Override
@@ -47,17 +52,21 @@ public class ProductService implements IProductService {
     @Override
     public List<ProductWithCoverDto> getAllProductsByCategory(ProductCategory category) {
         return productRepository
-                .findAllByCategoryWithCover(category,  ProductImageType.COVER)
+                .findAllByCategoryWithCover(category, ProductImageType.COVER)
                 .stream()
                 .map(this::toProductWithCoverDto)
                 .toList();
     }
 
     @Override
-    @Transactional
     public UUID addProduct(AddProductRequest productRequest) {
+        log.info("Attempting to add product: {}", productRequest.toString());
+
         Product product = productRequest.toProduct();
-        return productRepository.save(product).getId();
+        UUID productId = productRepository.save(product).getId();
+
+        log.info("Product with id {} successfully added", productId);
+        return productId;
     }
 
     private ProductDto toProductDto(Product product, boolean includeImages) {
@@ -98,8 +107,14 @@ public class ProductService implements IProductService {
 
     @Override
     public void updateProduct(AddProductRequest product, UUID id) {
+        log.info("Attempting to update product with id: {} to {}", id, product);
+
         Product oldProduct = productRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Product with id "+ id +" not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found",
+                        "product",
+                        id.toString()
+                ));
 
         oldProduct.setName(product.getName());
         oldProduct.setPrice(product.getPrice());
@@ -110,10 +125,12 @@ public class ProductService implements IProductService {
         oldProduct.setCategory(product.getCategory());
 
         productRepository.save(oldProduct);
+        log.info("Product with id {} successfully updated", id);
     }
 
     @Override
     public void deleteProductById(UUID id) {
         productRepository.deleteById(id);
+        log.info("Product with id {} successfully deleted", id);
     }
 }
