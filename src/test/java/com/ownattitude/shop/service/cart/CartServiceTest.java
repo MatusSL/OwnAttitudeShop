@@ -1,0 +1,582 @@
+package com.ownattitude.shop.service.cart;
+
+import com.ownattitude.shop.dto.CartDto;
+import com.ownattitude.shop.dto.CartItemDto;
+import com.ownattitude.shop.entity.Cart;
+import com.ownattitude.shop.entity.CartItem;
+import com.ownattitude.shop.entity.Product;
+import com.ownattitude.shop.entity.User;
+import com.ownattitude.shop.enums.CartStatus;
+import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.repository.CartItemRepository;
+import com.ownattitude.shop.repository.CartRepository;
+import com.ownattitude.shop.repository.ProductRepository;
+import com.ownattitude.shop.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+public class CartServiceTest {
+
+    @Mock
+    CartRepository cartRepository;
+
+    @Mock
+    UserRepository userRepository;
+
+    @Mock
+    ProductRepository productRepository;
+
+    @Mock
+    CartItemRepository cartItemRepository;
+
+    private CartService cartService;
+
+    @BeforeEach
+    void setUp() {
+        cartService = new CartService(
+                cartRepository,
+                userRepository,
+                productRepository,
+                cartItemRepository
+        );
+    }
+
+    @Test
+    void rejectsNegativeQuantity() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        Integer quantity = -1;
+
+        assertThatThrownBy(() ->
+                cartService.addToCart(userId, productId, quantity)
+        )
+                .isInstanceOf(CartException.class)
+                .hasMessage("Cart quantity must be positive");
+
+        verifyNoInteractions(
+                cartRepository,
+                userRepository,
+                productRepository,
+                cartItemRepository
+        );
+    }
+
+    @Test
+    void rejectZeroQuantity() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        Integer quantity = 0;
+
+        assertThatThrownBy(() ->
+                cartService.addToCart(userId, productId, quantity)
+        )
+                .isInstanceOf(CartException.class)
+                .hasMessage("Cart quantity must be positive");
+
+        verifyNoInteractions(
+                cartRepository,
+                userRepository,
+                productRepository,
+                cartItemRepository
+        );
+    }
+
+    @Test
+    void throwsWhenProductNotFound() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setUser(user);
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(user));
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+
+        when(productRepository.findById(productId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                cartService.addToCart(userId, productId, 10)
+        )
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Product not found");
+
+        verify(userRepository).findByIdForUpdate(userId);
+        verify(cartRepository).findByUserIdForUpdate(userId, CartStatus.ACTIVE);
+        verify(productRepository).findById(productId);
+
+        verifyNoInteractions(cartItemRepository);
+    }
+
+    @Test
+    void addsProductToExistingCart() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setUser(user);
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setStock(10);
+        product.setName("TEST-Product");
+        product.setPrice(new BigDecimal("19.90"));
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(user));
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+
+        when(productRepository.findById(productId))
+                .thenReturn(Optional.of(product));
+
+        when(cartItemRepository.findByCartIdAndProductId(cartId, productId))
+                .thenReturn(Optional.empty());
+
+        CartItemDto result = cartService.addToCart(userId, productId, 5);
+        assertThat(cart.getItems()).hasSize(1);
+
+        CartItem addedItem = cart.getItems().getFirst();
+        assertThat(addedItem.getProduct()).isSameAs(product);
+        assertThat(addedItem.getCart()).isSameAs(cart);
+        assertThat(addedItem.getQuantity()).isEqualTo(5);
+
+        assertThat(result.getProductId()).isEqualTo(productId);
+        assertThat(result.getProductName()).isEqualTo("TEST-Product");
+        assertThat(result.getPrice()).isEqualByComparingTo("19.90");
+
+        verify(cartItemRepository).save(addedItem);
+        verify(cartRepository, never()).save(any(Cart.class));
+    }
+
+    @Test
+    void createsCartIfNotPresent() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID generatedCartId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setName("TEST-Product");
+        product.setPrice(new BigDecimal("20.00"));
+        product.setStock(20);
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(user));
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+
+        when(cartRepository.save(any(Cart.class)))
+                .thenAnswer(invocation -> {
+                    Cart savedCart = invocation.getArgument(0);
+                    savedCart.setId(generatedCartId);
+                    return savedCart;
+                });
+
+        when(productRepository.findById(productId))
+                .thenReturn(Optional.of(product));
+
+        when(cartItemRepository.findByCartIdAndProductId(
+                generatedCartId,
+                productId
+        )).thenReturn(Optional.empty());
+
+        CartItemDto result = cartService.addToCart(userId, productId, 3);
+
+        ArgumentCaptor<Cart> cartCaptor = ArgumentCaptor.forClass(Cart.class);
+        verify(cartRepository).save(cartCaptor.capture());
+
+        Cart createdCart = cartCaptor.getValue();
+
+        assertThat(createdCart.getId()).isEqualTo(generatedCartId);
+        assertThat(createdCart.getUser()).isSameAs(user);
+        assertThat(createdCart.getStatus()).isEqualTo(CartStatus.ACTIVE);
+        assertThat(createdCart.getItems()).hasSize(1);
+
+        CartItem addedItem = createdCart.getItems().getFirst();
+
+        assertThat(addedItem.getCart()).isSameAs(createdCart);
+        assertThat(addedItem.getProduct()).isSameAs(product);
+        assertThat(addedItem.getQuantity()).isEqualTo(3);
+
+        assertThat(result.getProductId()).isEqualTo(productId);
+        assertThat(result.getQuantity()).isEqualTo(3);
+
+        verify(cartItemRepository).save(addedItem);
+    }
+
+    @Test
+    void increasesQuantityIfProductIsAlreadyInCart() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID cartItemId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setName("TEST-PRODUCT");
+        product.setPrice(new BigDecimal("10.00"));
+        product.setStock(10);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setUser(user);
+
+        CartItem cartItem = new CartItem();
+        cartItem.setId(cartItemId);
+        cartItem.setProduct(product);
+        cartItem.setQuantity(5);
+
+        cart.addItem(cartItem);
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(user));
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+
+        when(productRepository.findById(productId))
+                .thenReturn(Optional.of(product));
+
+        when(cartItemRepository.findByCartIdAndProductId(
+                cartId,
+                productId
+        )).thenReturn(Optional.of(cartItem));
+
+
+        CartItemDto result = cartService.addToCart(userId, productId, 3);
+
+        assertThat(cart.getItems()).hasSize(1);
+        assertThat(cartItem.getQuantity()).isEqualTo(8);
+
+        assertThat(result.getId()).isEqualTo(cartItemId);
+        assertThat(result.getProductId()).isEqualTo(productId);
+        assertThat(result.getQuantity()).isEqualTo(8);
+        assertThat(result.getProductName()).isEqualTo("TEST-PRODUCT");
+
+        verify(cartItemRepository, never()).save(any(CartItem.class));
+    }
+
+    @Test
+    void rejectsQuantityIncreaseWhenTotalExceedsStock() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID cartItemId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setName("TEST-PRODUCT");
+        product.setPrice(new BigDecimal("10.00"));
+        product.setStock(10);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setUser(user);
+
+        CartItem cartItem = new CartItem();
+        cartItem.setId(cartItemId);
+        cartItem.setProduct(product);
+        cartItem.setQuantity(5);
+
+        cart.addItem(cartItem);
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(user));
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+
+        when(productRepository.findById(productId))
+                .thenReturn(Optional.of(product));
+
+        when(cartItemRepository.findByCartIdAndProductId(
+                cartId,
+                productId
+        )).thenReturn(Optional.of(cartItem));
+
+
+        assertThatThrownBy(() ->
+                cartService.addToCart(userId, productId, 6)
+        )
+                .isInstanceOf(CartException.class)
+                .hasMessage("Cannot buy more than stock");
+
+        assertThat(cart.getItems()).hasSize(1);
+        assertThat(cart.getItems().getFirst().getQuantity()).isEqualTo(5);
+
+        verify(cartItemRepository, never()).save(any(CartItem.class));
+        verify(cartRepository, never()).save(any(Cart.class));
+    }
+
+    @Test
+    void removesExistingProductFromCart() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID cartItemId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setUser(user);
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setName("TEST-Product");
+        product.setStock(10);
+        product.setPrice(new BigDecimal("15.99"));
+
+
+        CartItem cartItem = new CartItem();
+        cartItem.setId(cartItemId);
+        cartItem.setQuantity(5);
+        cartItem.setProduct(product);
+
+        cart.addItem(cartItem);
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+
+        when(cartItemRepository.findByCartIdAndProductId(cartId, productId))
+                .thenReturn(Optional.of(cartItem));
+
+        CartItemDto cartItemDto = cartService.removeFromCart(userId, productId);
+
+        assertThat(cart.getItems()).isEmpty();
+
+        assertThat(cartItemDto.getId()).isEqualTo(cartItemId);
+        assertThat(cartItemDto.getQuantity()).isEqualTo(5);
+        assertThat(cartItemDto.getProductName()).isEqualTo("TEST-Product");
+
+        verify(cartRepository).findByUserIdForUpdate(userId, CartStatus.ACTIVE);
+        verify(cartItemRepository).findByCartIdAndProductId(cartId, productId);
+    }
+
+    @Test
+    void throwsWhenRemovingFromMissingCart() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                cartService.removeFromCart(userId, productId)
+        )
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Cart not found");
+
+        verify(cartRepository).findByUserIdForUpdate(userId, CartStatus.ACTIVE);
+        verifyNoInteractions(cartItemRepository);
+
+        verifyNoInteractions(userRepository, productRepository);
+    }
+
+    @Test
+    void throwsWhenRemovingProductNotInCart() {
+        UUID userId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE)).thenReturn(Optional.of(cart));
+
+        when(cartItemRepository.findByCartIdAndProductId(cartId, productId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                cartService.removeFromCart(userId, productId)
+        )
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Cart item not found");
+
+        assertThat(cart.getItems()).isEmpty();
+        assertThat(cart.getId()).isEqualTo(cartId);
+
+        verify(cartRepository).findByUserIdForUpdate(userId, CartStatus.ACTIVE);
+        verify(cartItemRepository).findByCartIdAndProductId(cartId, productId);
+
+        verifyNoInteractions(userRepository, productRepository);
+    }
+
+    @Test
+    void mapsUserCartsToDtos() {
+        UUID userId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID cartItemId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setName("DTO Test Hoodie");
+        product.setPrice(new BigDecimal("49.90"));
+        product.setStock(12);
+
+        CartItem cartItem = new CartItem();
+        cartItem.setId(cartItemId);
+        cartItem.setProduct(product);
+        cartItem.setQuantity(2);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setStatus(CartStatus.CHECKED_OUT);
+        cart.addItem(cartItem);
+
+        when(cartRepository.findAllByUserId(userId))
+                .thenReturn(List.of(cart));
+
+        List<CartDto> result = cartService.getAllByUserId(userId);
+
+        assertThat(result).hasSize(1);
+
+        CartDto cartDto = result.getFirst();
+
+        assertThat(cartDto.getId()).isEqualTo(cartId);
+        assertThat(cartDto.getStatus()).isEqualTo(CartStatus.CHECKED_OUT);
+        assertThat(cartDto.getItems()).hasSize(1);
+
+        CartItemDto itemDto = cartDto.getItems().getFirst();
+
+        assertThat(itemDto.getId()).isEqualTo(cartItemId);
+        assertThat(itemDto.getProductId()).isEqualTo(productId);
+        assertThat(itemDto.getProductName()).isEqualTo("DTO Test Hoodie");
+        assertThat(itemDto.getPrice()).isEqualByComparingTo("49.90");
+        assertThat(itemDto.getQuantity()).isEqualTo(2);
+
+        verify(cartRepository).findAllByUserId(userId);
+        verifyNoInteractions(
+                userRepository,
+                productRepository,
+                cartItemRepository
+        );
+    }
+
+    @Test
+    void returnsEmptyListWhenUserHasNoCarts() {
+        UUID userId = UUID.randomUUID();
+
+        when(cartRepository.findAllByUserId(userId))
+                .thenReturn(List.of());
+
+        List<CartDto> result = cartService.getAllByUserId(userId);
+
+        assertThat(result).isNotNull();
+        assertThat(result).isEmpty();
+
+        verify(cartRepository).findAllByUserId(userId);
+
+        verifyNoInteractions(
+                userRepository,
+                productRepository,
+                cartItemRepository
+        );
+    }
+
+    @Test
+    void throwsWhenAddingToCartForMissingUser() {
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        Integer quantity = 1;
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                cartService.addToCart(userId, productId, quantity)
+        )
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("User not found");
+
+        verify(userRepository).findByIdForUpdate(userId);
+
+        verifyNoInteractions(
+                productRepository,
+                cartRepository,
+                cartItemRepository
+        );
+    }
+
+    @Test
+    void rejectsQuantityGreaterThanStock() {
+        UUID userId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        User user = new User();
+        user.setId(userId);
+
+        Cart cart = new Cart();
+        cart.setId(cartId);
+        cart.setUser(user);
+
+        Product product = new Product();
+        product.setId(productId);
+        product.setStock(1);
+
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(user));
+
+        when(cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+
+        when(productRepository.findById(productId))
+                .thenReturn(Optional.of(product));
+
+        assertThatThrownBy(() ->
+                cartService.addToCart(userId, productId, 2)
+        )
+                .isInstanceOf(CartException.class)
+                .hasMessage("Cannot buy more than stock");
+
+        verify(userRepository).findByIdForUpdate(userId);
+        verify(cartRepository).findByUserIdForUpdate(userId, CartStatus.ACTIVE);
+        verify(productRepository).findById(productId);
+
+
+        verifyNoInteractions(cartItemRepository);
+    }
+
+}

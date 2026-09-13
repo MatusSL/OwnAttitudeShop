@@ -1,5 +1,6 @@
 package com.ownattitude.shop.controller;
 
+import com.ownattitude.shop.exceptions.CartException;
 import com.ownattitude.shop.exceptions.ImageStorageException;
 import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
@@ -23,6 +24,7 @@ public class ApiExceptionHandler {
                 .addKeyValue("resourceType", exception.getResourceType())
                 .addKeyValue("resourceId", exception.getResourceId())
                 .log("Requested resource not found");
+
         return response(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
@@ -33,6 +35,7 @@ public class ApiExceptionHandler {
                 .addKeyValue("resourceType", exception.getResourceType())
                 .addKeyValue("resourceId", exception.getResourceId())
                 .log("Requested resource already exists");
+
         return response(HttpStatus.CONFLICT, exception.getMessage());
     }
 
@@ -42,12 +45,13 @@ public class ApiExceptionHandler {
                 .addKeyValue("status", HttpStatus.BAD_GATEWAY.value())
                 .setCause(exception)
                 .log("Image storage operation failed");
+
         return response(HttpStatus.BAD_GATEWAY, "Image storage is temporarily unavailable");
     }
 
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ApiResponse> handleUnexpectedError(Exception exception) {
+    ResponseEntity<ApiResponse> handleUnexpectedException(Exception exception) {
         log.atError()
                 .addKeyValue("status", HttpStatus.INTERNAL_SERVER_ERROR.value())
                 .setCause(exception)
@@ -62,7 +66,20 @@ public class ApiExceptionHandler {
                 .addKeyValue("status", HttpStatus.UNAUTHORIZED.value())
                 .setCause(exception)
                 .log("Authentication failed, invalid email or password");
+
         return response(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+    }
+
+    @ExceptionHandler(CartException.class)
+    ResponseEntity<ApiResponse> handleCartException(CartException exception) {
+        log.atDebug()
+                .addKeyValue("status", HttpStatus.BAD_REQUEST.value())
+                .addKeyValue("productId", exception.getProductId())
+                .addKeyValue("userId", exception.getUserId())
+                .setCause(exception)
+                .log("Cart operation failed");
+
+        return response(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {
