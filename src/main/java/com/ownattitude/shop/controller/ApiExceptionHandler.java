@@ -19,65 +19,70 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ApiResponse> handleNotFound(@NonNull ResourceNotFoundException exception) {
-        log.atDebug()
-                .addKeyValue("status", HttpStatus.NOT_FOUND.value())
-                .addKeyValue("resourceType", exception.getResourceType())
-                .addKeyValue("resourceId", exception.getResourceId())
-                .log("Requested resource not found");
+        log.debug(
+                "Requested resource not found, status={} type={} id={}",
+                HttpStatus.NOT_FOUND.value(),
+                exception.getResourceType(),
+                exception.getResourceId()
+        );
 
         return response(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
     @ExceptionHandler(ResourceAlreadyExists.class)
     ResponseEntity<ApiResponse> handleConflict(@NonNull ResourceAlreadyExists exception) {
-        log.atInfo()
-                .addKeyValue("status", HttpStatus.CONFLICT.value())
-                .addKeyValue("resourceType", exception.getResourceType())
-                .addKeyValue("resourceId", exception.getResourceId())
-                .log("Requested resource already exists");
+        log.info(
+                "Requested resource already exists, status={} type={} id={}",
+                HttpStatus.CONFLICT.value(),
+                exception.getResourceType(),
+                exception.getResourceId()
+        );
 
         return response(HttpStatus.CONFLICT, exception.getMessage());
     }
 
     @ExceptionHandler(ImageStorageException.class)
     ResponseEntity<ApiResponse> handleStorageFailure(ImageStorageException exception) {
-        log.atError()
-                .addKeyValue("status", HttpStatus.BAD_GATEWAY.value())
-                .setCause(exception)
-                .log("Image storage operation failed");
-
+        log.error(
+                "Image storage operation failed, status={}",
+                HttpStatus.BAD_GATEWAY.value(),
+                exception
+        );
         return response(HttpStatus.BAD_GATEWAY, "Image storage is temporarily unavailable");
     }
 
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse> handleUnexpectedException(Exception exception) {
-        log.atError()
-                .addKeyValue("status", HttpStatus.INTERNAL_SERVER_ERROR.value())
-                .setCause(exception)
-                .log("Unexpected exception occurred while processing request");
+        log.error(
+                "Unexpected exception occurred while processing request, status={}",
+                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                exception
+        );
 
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
     }
 
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ApiResponse> handleAuthentication(AuthenticationException exception) {
-        log.atError()
-                .addKeyValue("status", HttpStatus.UNAUTHORIZED.value())
-                .setCause(exception)
-                .log("Authentication failed, invalid email or password");
+        log.error(
+                "Authentication failed, invalid email or password, status={}",
+                HttpStatus.UNAUTHORIZED.value(),
+                exception
+        );
 
         return response(HttpStatus.UNAUTHORIZED, "Invalid email or password");
     }
 
     @ExceptionHandler(CartException.class)
     ResponseEntity<ApiResponse> handleCartException(CartException exception) {
-        log.atDebug()
-                .addKeyValue("status", HttpStatus.BAD_REQUEST.value())
-                .addKeyValue("productId", exception.getProductId())
-                .addKeyValue("userId", exception.getUserId())
-                .setCause(exception)
-                .log("Cart operation failed");
+        log.debug(
+                "Cart operation failed, status={} productId={} userId={}",
+                HttpStatus.BAD_REQUEST.value(),
+                exception.getProductId(),
+                exception.getUserId(),
+                exception
+        );
 
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());
     }

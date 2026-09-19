@@ -1,2 +1,17 @@
 CREATE TYPE IF NOT EXISTS image_type AS ENUM ('COVER', 'GALLERY');
 CREATE TYPE IF NOT EXISTS role AS ENUM ('USER', 'ADMIN');
+CREATE TYPE IF NOT EXISTS product_category AS ENUM (
+    'TSHIRT',
+    'HOODIE',
+    'SWEATPANTS',
+    'CAP',
+    'HAT',
+    'ACCESSORY'
+);
+CREATE TYPE IF NOT EXISTS product_size AS ENUM (
+    'SMALL',
+    'MEDIUM',
+    'LARGE',
+    'XLARGE',
+    'XXLARGE'
+);

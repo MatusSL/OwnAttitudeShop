@@ -41,9 +41,10 @@ public class AuthenticationService implements IAuthenticationService {
         User user = (User) authentication.getPrincipal();
 
         if (user == null) {
-            log.atError()
-                    .addKeyValue("email", loginRequest.getEmail())
-                    .log("Failed to get valid principal for user");
+            log.error(
+                    "Failed to get valid principal for user, email={}",
+                    loginRequest.getEmail()
+            );
 
             throw new RuntimeException("Invalid email or password");
         }
@@ -69,12 +70,17 @@ public class AuthenticationService implements IAuthenticationService {
         try {
             userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
-            log.atError()
-                    .addKeyValue("id", user.getId())
-                    .addKeyValue("name", user.getDisplayName())
-                    .log("Failed to save user");
+            log.error(
+                    "Failed to save user, id={}, name={}",
+                    user.getId(),
+                    user.getDisplayName()
+            );
 
-            throw new ResourceAlreadyExists("Email is already used", "user", user.getId().toString());
+            throw new ResourceAlreadyExists(
+                    "Email is already used",
+                    "user",
+                    user.getId().toString()
+            );
         }
 
         log.info("User {} signed up, generating JWT token", user.getId());
