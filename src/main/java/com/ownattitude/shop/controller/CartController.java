@@ -46,8 +46,7 @@ public class CartController {
             @AuthenticationPrincipal User user,
             @PathVariable UUID productId
     ) {
-        CartItemDto removedItem = cartService.removeFromCart(user.getId(), productId);
-//        String message = "Product %s removed form cart".formatted(removedItem.getProductName());
+        cartService.removeFromCart(user.getId(), productId);
         return ResponseEntity.noContent().build();
     }
 }

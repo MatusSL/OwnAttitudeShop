@@ -139,7 +139,7 @@ public class CartService implements ICartService {
 
     @Override
     @Transactional
-    public CartItemDto removeFromCart(UUID userId, UUID productId) {
+    public void removeFromCart(UUID userId, UUID productId) {
         Cart cart = findActiveCartForUpdate(userId)
                 .orElseThrow(() -> notFound("Cart not found", "cart", userId, productId));
 
@@ -147,7 +147,6 @@ public class CartService implements ICartService {
                 .orElseThrow(() -> notFound("Cart item not found", "cartItem", productId, userId));
 
         cart.removeItem(item);
-        return toCartItemDto(item);
     }
 
     private ResourceNotFoundException notFound(String message, String resource, UUID resourceId, UUID contextId) {

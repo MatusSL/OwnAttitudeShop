@@ -11,5 +11,5 @@ public interface ICartService {
 
     CartItemDto addToCart(UUID userId, UUID productId, Integer quantity);
 
-    CartItemDto removeFromCart(UUID userId, UUID productId);
+    void removeFromCart(UUID userId, UUID productId);
 }
