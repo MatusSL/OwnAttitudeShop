@@ -31,7 +31,7 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 public class CartServiceTest {
-    
+
     @Mock
     CartRepository cartRepository;
 
@@ -382,13 +382,9 @@ public class CartServiceTest {
         when(cartItemRepository.findByCartIdAndProductId(cartId, productId))
                 .thenReturn(Optional.of(cartItem));
 
-        CartItemDto cartItemDto = cartService.removeFromCart(userId, productId);
+        cartService.removeFromCart(userId, productId);
 
         assertThat(cart.getItems()).isEmpty();
-
-        assertThat(cartItemDto.getId()).isEqualTo(cartItemId);
-        assertThat(cartItemDto.getQuantity()).isEqualTo(5);
-        assertThat(cartItemDto.getProductName()).isEqualTo("TEST-Product");
 
         verify(cartRepository).findByUserIdForUpdate(userId, CartStatus.ACTIVE);
         verify(cartItemRepository).findByCartIdAndProductId(cartId, productId);
