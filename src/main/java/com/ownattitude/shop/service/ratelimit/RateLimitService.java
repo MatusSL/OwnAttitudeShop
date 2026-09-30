@@ -5,10 +5,9 @@ import io.github.bucket4j.Bucket;
 import org.springframework.stereotype.Service;
 
 @Service
-public class RateLimitService implements IRateLimitService {
+public class RateLimitService {
 
-    @Override
-    public Bucket createBucket(RateLimitConfig config) {
+    private Bucket createBucket(RateLimitConfig config) {
         return Bucket.builder()
                 .addLimit(limit -> limit
                         .capacity(config.getCapacity())
