@@ -1,4 +1,4 @@
-package com.ownattitude.shop.ratelimit;
+package com.ownattitude.shop.config;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -7,7 +7,7 @@ import java.time.Duration;
 
 @Getter
 @RequiredArgsConstructor
-public enum RateLimitPolicy {
+public enum RateLimitConfig {
     LOGIN(5, Duration.ofMinutes(1)),
     SIGN_UP(3, Duration.ofMinutes(10));
 
