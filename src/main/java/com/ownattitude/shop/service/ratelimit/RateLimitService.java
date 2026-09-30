@@ -16,7 +16,7 @@ public class RateLimitService implements IRateLimitService {
             new ConcurrentHashMap<>();
 
     @Override
-    public boolean tryConsume(RateLimitConfig config, String clientId) {
+    public RateLimitResult tryConsume(RateLimitConfig config, String clientId) {
         BucketKey key = new BucketKey(config, clientId);
 
         Bucket bucket = buckets.computeIfAbsent(
@@ -24,7 +24,17 @@ public class RateLimitService implements IRateLimitService {
                 ignored -> createBucket(config)
         );
 
-        return bucket.tryConsume(1);
+        var probe = bucket.tryConsumeAndReturnRemaining(1);
+
+        if (probe.isConsumed()) {
+            return new RateLimitResult(true, 0);
+        }
+
+        long retryAfterSeconds = (long) Math.ceil(
+                probe.getNanosToWaitForRefill() / 1_000_000_000.0
+        );
+
+        return new RateLimitResult(false, retryAfterSeconds);
     }
 
 
