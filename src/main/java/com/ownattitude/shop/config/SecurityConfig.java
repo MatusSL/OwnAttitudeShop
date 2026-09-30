@@ -1,6 +1,8 @@
 package com.ownattitude.shop.config;
 
+import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -20,7 +22,14 @@ public class SecurityConfig {
     private final AuthenticationProvider authProvider;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            IRateLimitService rateLimitService,
+            @Value("${api.prefix}") String apiPrefix
+    ) {
+        var rateLimitFilter =
+                new AuthRateLimitFilter(rateLimitService, apiPrefix);
+
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
@@ -52,7 +61,11 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .authenticationProvider(authProvider)
+
+                // ----- FILTERS -----
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(rateLimitFilter, JwtAuthentificationFilter.class)
+
                 .build();
     }
 }
