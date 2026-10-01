@@ -20,13 +20,14 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
     private final JwtAuthentificationFilter jwtAuthFilter;
     private final AuthenticationProvider authProvider;
+    private final IRateLimitService rateLimitService;
+
+    @Value("${api.prefix}")
+    private String apiPrefix;
+
 
     @Bean
-    public SecurityFilterChain securityFilterChain(
-            HttpSecurity http,
-            IRateLimitService rateLimitService,
-            @Value("${api.prefix}") String apiPrefix
-    ) {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
         var rateLimitFilter =
                 new AuthRateLimitFilter(rateLimitService, apiPrefix);
 
