@@ -10,6 +10,7 @@ import com.ownattitude.shop.request.SignUpRequest;
 import com.ownattitude.shop.service.jwt.JwtService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -61,11 +62,7 @@ public class AuthenticationService implements IAuthenticationService {
             throw new ResourceAlreadyExists("Email is already used", "user", null);
         }
 
-        User user = new User();
-        user.setDisplayName(signUpRequest.getName());
-        user.setPasswordHash(passwordEncoder.encode(signUpRequest.getPassword()));
-        user.setEmail(signUpRequest.getEmail());
-        user.setRole(Role.USER);
+        User user = createUser(signUpRequest);
 
         try {
             userRepository.saveAndFlush(user);
@@ -85,5 +82,14 @@ public class AuthenticationService implements IAuthenticationService {
 
         log.info("User {} signed up, generating JWT token", user.getId());
         return jwtService.generateToken(user);
+    }
+
+    private @NonNull User createUser(SignUpRequest signUpRequest) {
+        User user = new User();
+        user.setDisplayName(signUpRequest.getName());
+        user.setPasswordHash(passwordEncoder.encode(signUpRequest.getPassword()));
+        user.setEmail(signUpRequest.getEmail());
+        user.setRole(Role.USER);
+        return user;
     }
 }
