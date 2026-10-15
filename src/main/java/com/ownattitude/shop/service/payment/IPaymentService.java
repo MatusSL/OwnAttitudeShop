@@ -1,5 +1,7 @@
 package com.ownattitude.shop.service.payment;
 
+import java.util.UUID;
+
 public interface IPaymentService {
-    String startCheckout();
+    String startCheckout(UUID userId);
 }
