@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,4 +31,14 @@ public interface CartRepository extends JpaRepository<Cart, UUID> {
             @Param("user_id") UUID userId,
             @Param("status") CartStatus status
     );
+
+    @Query("""
+             SELECT COALESCE(SUM(product.price * item.quantity), 0)
+             FROM Cart cart
+                JOIN cart.items item
+                JOIN item.product product
+             WHERE cart.status = com.ownattitude.shop.enums.CartStatus.ACTIVE
+                AND cart.user.id = :user_id
+            """)
+    BigDecimal calculateActiveCartPriceByUserId(@Param("user_id") UUID userId);
 }

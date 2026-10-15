@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -147,6 +148,11 @@ public class CartService implements ICartService {
                 .orElseThrow(() -> notFound("Cart item not found", "cartItem", productId, userId));
 
         cart.removeItem(item);
+    }
+
+    @Override
+    public BigDecimal calculateCartPrice(UUID userId) throws ResourceNotFoundException {
+        return cartRepository.calculateActiveCartPriceByUserId(userId);
     }
 
     private ResourceNotFoundException notFound(String message, String resource, UUID resourceId, UUID contextId) {
