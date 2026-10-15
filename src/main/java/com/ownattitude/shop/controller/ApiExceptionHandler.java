@@ -88,6 +88,6 @@ public class ApiExceptionHandler {
     }
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(new ApiResponse(status, null, message));
+        return ResponseEntity.status(status).body(new ApiResponse(null, message));
     }
 }

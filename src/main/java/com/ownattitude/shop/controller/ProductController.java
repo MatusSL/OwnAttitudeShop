@@ -21,12 +21,11 @@ import java.util.UUID;
 public class ProductController {
     private final IProductService productService;
 
-    @GetMapping("/")
+    @GetMapping
     public ResponseEntity<ApiResponse> getProducts() {
         var productWithCoverDtos = productService.getAllProducts();
 
         return ResponseEntity.ok(new ApiResponse(
-            HttpStatus.OK,
             productWithCoverDtos,
             "success"
         ));
@@ -35,8 +34,8 @@ public class ProductController {
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse> getProduct(@PathVariable UUID id) {
         ProductDto productDto = productService.getProductById(id);
+
         return ResponseEntity.ok(new ApiResponse(
-            HttpStatus.OK,
             productDto,
             "success"
         ));
@@ -47,17 +46,16 @@ public class ProductController {
         var categoryProductsDto = productService.getAllProductsByCategory(category);
 
         return ResponseEntity.ok(new ApiResponse(
-            HttpStatus.OK,
             categoryProductsDto,
             "success"
         ));
     }
 
-    @PostMapping("/")
+    @PostMapping
     public ResponseEntity<ApiResponse> addProduct(@RequestBody @Valid AddProductRequest requestProduct) {
         UUID productId = productService.addProduct(requestProduct);
+
         return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse(
-            HttpStatus.CREATED,
             Map.of("id", productId),
             "success"
         ));
@@ -70,7 +68,6 @@ public class ProductController {
     ) {
         productService.replaceProduct(requestProduct, id);
         return ResponseEntity.ok(new ApiResponse(
-            HttpStatus.OK,
             requestProduct,
             "success"
         ));
@@ -83,7 +80,6 @@ public class ProductController {
     ) {
         productService.patchProduct(requestProduct, id);
         return ResponseEntity.ok(new ApiResponse(
-            HttpStatus.OK,
             requestProduct,
             "success"
         ));

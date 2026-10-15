@@ -35,7 +35,7 @@ public class ProductImageController {
         );
 
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(new ApiResponse(HttpStatus.CREATED, image, "success"));
+            .body(new ApiResponse(image, "success"));
     }
 
     @GetMapping("/{imageId}/content")
