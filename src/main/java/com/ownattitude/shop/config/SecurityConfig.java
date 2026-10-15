@@ -1,5 +1,7 @@
 package com.ownattitude.shop.config;
 
+import com.ownattitude.shop.filter.AuthRateLimitFilter;
+import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;

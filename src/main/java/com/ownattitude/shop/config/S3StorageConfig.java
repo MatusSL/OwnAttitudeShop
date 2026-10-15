@@ -1,5 +1,6 @@
 package com.ownattitude.shop.config;
 
+import com.ownattitude.shop.properties.S3StorageProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,7 +12,7 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 
 @Configuration
 @EnableConfigurationProperties(S3StorageProperties.class)
-public class S3StorageConfiguration {
+public class S3StorageConfig {
 
     @Bean
     S3Client s3Client(S3StorageProperties properties) {

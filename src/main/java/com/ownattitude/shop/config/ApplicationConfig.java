@@ -20,7 +20,7 @@ import javax.crypto.SecretKey;
 
 @Configuration
 @RequiredArgsConstructor
-public class ApplicationConfiguration {
+public class ApplicationConfig {
     private final UserRepository userRepository;
 
     @Bean

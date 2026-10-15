@@ -1,4 +1,4 @@
-package com.ownattitude.shop.config;
+package com.ownattitude.shop.filter;
 
 import com.ownattitude.shop.service.jwt.JwtService;
 import jakarta.servlet.FilterChain;

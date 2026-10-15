@@ -1,4 +1,4 @@
-package com.ownattitude.shop.config;
+package com.ownattitude.shop.properties;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
