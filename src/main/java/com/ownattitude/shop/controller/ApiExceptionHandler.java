@@ -20,10 +20,10 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ApiResponse> handleNotFound(@NonNull ResourceNotFoundException exception) {
         log.debug(
-                "Requested resource not found, status={} type={} id={}",
-                HttpStatus.NOT_FOUND.value(),
-                exception.getResourceType(),
-                exception.getResourceId()
+            "Requested resource not found, status={} type={} id={}",
+            HttpStatus.NOT_FOUND.value(),
+            exception.getResourceType(),
+            exception.getResourceId()
         );
 
         return response(HttpStatus.NOT_FOUND, exception.getMessage());
@@ -32,10 +32,10 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ResourceAlreadyExists.class)
     ResponseEntity<ApiResponse> handleConflict(@NonNull ResourceAlreadyExists exception) {
         log.info(
-                "Requested resource already exists, status={} type={} id={}",
-                HttpStatus.CONFLICT.value(),
-                exception.getResourceType(),
-                exception.getResourceId()
+            "Requested resource already exists, status={} type={} id={}",
+            HttpStatus.CONFLICT.value(),
+            exception.getResourceType(),
+            exception.getResourceId()
         );
 
         return response(HttpStatus.CONFLICT, exception.getMessage());
@@ -44,9 +44,9 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ImageStorageException.class)
     ResponseEntity<ApiResponse> handleStorageFailure(ImageStorageException exception) {
         log.error(
-                "Image storage operation failed, status={}",
-                HttpStatus.BAD_GATEWAY.value(),
-                exception
+            "Image storage operation failed, status={}",
+            HttpStatus.BAD_GATEWAY.value(),
+            exception
         );
         return response(HttpStatus.BAD_GATEWAY, "Image storage is temporarily unavailable");
     }
@@ -55,9 +55,9 @@ public class ApiExceptionHandler {
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse> handleUnexpectedException(Exception exception) {
         log.error(
-                "Unexpected exception occurred while processing request, status={}",
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                exception
+            "Unexpected exception occurred while processing request, status={}",
+            HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            exception
         );
 
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
@@ -66,9 +66,9 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ApiResponse> handleAuthentication(AuthenticationException exception) {
         log.error(
-                "Authentication failed, invalid email or password, status={}",
-                HttpStatus.UNAUTHORIZED.value(),
-                exception
+            "Authentication failed, invalid email or password, status={}",
+            HttpStatus.UNAUTHORIZED.value(),
+            exception
         );
 
         return response(HttpStatus.UNAUTHORIZED, "Invalid email or password");
@@ -77,11 +77,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(CartException.class)
     ResponseEntity<ApiResponse> handleCartException(CartException exception) {
         log.debug(
-                "Cart operation failed, status={} productId={} userId={}",
-                HttpStatus.BAD_REQUEST.value(),
-                exception.getProductId(),
-                exception.getUserId(),
-                exception
+            "Cart operation failed, status={} productId={} userId={}",
+            HttpStatus.BAD_REQUEST.value(),
+            exception.getProductId(),
+            exception.getUserId(),
+            exception
         );
 
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());

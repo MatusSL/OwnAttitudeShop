@@ -61,7 +61,7 @@ public class StripePaymentService implements IPaymentService {
                 .create(params);
 
             return session.getUrl();
-            
+
         } catch (StripeException exception) {
             throw new IllegalStateException(
                 "Failed to create Stripe checkout session",

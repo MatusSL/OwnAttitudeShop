@@ -25,7 +25,7 @@ public interface CartRepository extends JpaRepository<Cart, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT c
-            FROM Cart c 
+            FROM Cart c
             WHERE c.user.id = :user_id
                  AND c.status = :status
         """)

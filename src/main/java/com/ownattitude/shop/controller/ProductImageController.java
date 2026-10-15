@@ -23,43 +23,43 @@ public class ProductImageController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse> upload(
-            @PathVariable UUID productId,
-            @Valid @RequestPart("metadata") AddProductImageRequest metadata,
-            @RequestPart("file") MultipartFile file
+        @PathVariable UUID productId,
+        @Valid @RequestPart("metadata") AddProductImageRequest metadata,
+        @RequestPart("file") MultipartFile file
     ) {
         ProductImageResponse image = productImageService.upload(productId, metadata, file);
         image.setContentUrl(ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{imageId}/content")
-                .buildAndExpand(image.getId())
-                .toUriString()
+            .path("/{imageId}/content")
+            .buildAndExpand(image.getId())
+            .toUriString()
         );
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new ApiResponse(HttpStatus.CREATED, image, "success"));
+            .body(new ApiResponse(HttpStatus.CREATED, image, "success"));
     }
 
     @GetMapping("/{imageId}/content")
     public ResponseEntity<byte[]> getContent(
-            @PathVariable UUID productId,
-            @PathVariable UUID imageId
+        @PathVariable UUID productId,
+        @PathVariable UUID imageId
     ) {
         IProductImageService.ProductImageContent image = productImageService.getContent(productId, imageId);
         MediaType mediaType = MediaType.parseMediaType(image.contentType());
 
         return ResponseEntity.ok()
-                .contentType(mediaType)
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(image.fileName(), StandardCharsets.UTF_8)
-                        .build()
-                        .toString())
-                .body(image.content());
+            .contentType(mediaType)
+            .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+            .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                .filename(image.fileName(), StandardCharsets.UTF_8)
+                .build()
+                .toString())
+            .body(image.content());
     }
 
     @DeleteMapping("/{imageId}")
     public ResponseEntity<Void> delete(
-            @PathVariable UUID productId,
-            @PathVariable UUID imageId
+        @PathVariable UUID productId,
+        @PathVariable UUID imageId
     ) {
         productImageService.delete(productId, imageId);
         return ResponseEntity.noContent().build();

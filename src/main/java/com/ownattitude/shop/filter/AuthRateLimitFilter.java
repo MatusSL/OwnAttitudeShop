@@ -21,9 +21,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            FilterChain filterChain
+        HttpServletRequest request,
+        HttpServletResponse response,
+        FilterChain filterChain
     ) throws ServletException, IOException {
         RateLimitConfig policy = resolvePolicy(request);
 
@@ -33,8 +33,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         var result = rateLimitService.tryConsume(
-                policy,
-                request.getRemoteAddr()
+            policy,
+            request.getRemoteAddr()
         );
 
         if (result.allowed()) {
@@ -46,13 +46,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     private static void tooManyRequestsResponse(
-            HttpServletResponse response,
-            RateLimitResult result
+        HttpServletResponse response,
+        RateLimitResult result
     ) throws IOException {
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         response.setHeader(
-                "Retry-After",
-                Long.toString(result.retryAfterSeconds())
+            "Retry-After",
+            Long.toString(result.retryAfterSeconds())
         );
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("text/plain");

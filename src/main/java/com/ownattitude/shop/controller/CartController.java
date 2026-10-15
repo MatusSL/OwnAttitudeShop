@@ -30,21 +30,21 @@ public class CartController {
 
     @PostMapping("/items")
     public ResponseEntity<ApiResponse> addToCart(
-            @AuthenticationPrincipal User user,
-            @Valid @RequestBody AddToCartRequest addToCartRequest
+        @AuthenticationPrincipal User user,
+        @Valid @RequestBody AddToCartRequest addToCartRequest
     ) {
         UUID productId = addToCartRequest.getProductId();
         Integer quantity = addToCartRequest.getQuantity();
 
         CartItemDto addedItem = cartService.addToCart(user.getId(), productId, quantity);
-        String message = "Product %s added to cart".formatted(addedItem.getProductName());
+        String message = "Product %s added to cart" .formatted(addedItem.getProductName());
         return ResponseEntity.ok(new ApiResponse(HttpStatus.OK, null, message));
     }
 
     @DeleteMapping("/items/{productId}")
     public ResponseEntity<ApiResponse> removeFromCart(
-            @AuthenticationPrincipal User user,
-            @PathVariable UUID productId
+        @AuthenticationPrincipal User user,
+        @PathVariable UUID productId
     ) {
         cartService.removeFromCart(user.getId(), productId);
         return ResponseEntity.noContent().build();

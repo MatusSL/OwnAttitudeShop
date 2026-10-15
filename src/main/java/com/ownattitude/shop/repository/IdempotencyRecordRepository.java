@@ -13,12 +13,12 @@ public interface IdempotencyRecordRepository extends JpaRepository<IdempotencyRe
     @Modifying
     @Transactional
     @Query(value = """
-            INSERT INTO processed_requests (user_id, idempotency_key)
-            VALUES (:userId, :idempotencyKey)
-            ON CONFLICT (user_id, idempotency_key) DO NOTHING
-            """, nativeQuery = true)
+        INSERT INTO processed_requests (user_id, idempotency_key)
+        VALUES (:userId, :idempotencyKey)
+        ON CONFLICT (user_id, idempotency_key) DO NOTHING
+        """, nativeQuery = true)
     int claim(
-            @Param("userId") UUID userId,
-            @Param("idempotencyKey") UUID idempotencyKey
+        @Param("userId") UUID userId,
+        @Param("idempotencyKey") UUID idempotencyKey
     );
 }
