@@ -2,16 +2,25 @@ package com.ownattitude.shop.service.payment;
 
 import com.ownattitude.shop.entity.Cart;
 import com.ownattitude.shop.entity.CartItem;
+import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.exceptions.CartException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.CartRepository;
 import com.stripe.StripeClient;
+import com.stripe.exception.StripeException;
+import com.stripe.param.checkout.SessionCreateParams;
+import com.stripe.param.checkout.SessionCreateParams.LineItem;
+import com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData;
+import com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData.ProductData;
+import com.stripe.param.checkout.SessionCreateParams.Mode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -20,6 +29,12 @@ import java.util.UUID;
 public class StripePaymentService implements IPaymentService {
     private final StripeClient stripeClient;
     private final CartRepository cartRepository;
+
+    @Value("${stripe.success-url}")
+    private String successUrl;
+
+    @Value("${stripe.cancel-url}")
+    private String cancelUrl;
 
 
     @Override
@@ -30,8 +45,29 @@ public class StripePaymentService implements IPaymentService {
         validateCart(cart, userId);
 
         BigDecimal cartPrice = getCartPrice(cart);
+        List<LineItem> lineItems = getLineItems(cart);
 
-        return "";
+        SessionCreateParams params = SessionCreateParams.builder()
+            .setMode(Mode.PAYMENT)
+            .addAllLineItem(lineItems)
+            .setSuccessUrl(successUrl)
+            .setCancelUrl(cancelUrl)
+            .build();
+
+        try {
+            var session = stripeClient.v1()
+                .checkout()
+                .sessions()
+                .create(params);
+
+            return session.getUrl();
+            
+        } catch (StripeException exception) {
+            throw new IllegalStateException(
+                "Failed to create Stripe checkout session",
+                exception
+            );
+        }
     }
 
     private Cart getCart(UUID userId) throws ResourceNotFoundException {
@@ -111,6 +147,36 @@ public class StripePaymentService implements IPaymentService {
         }
 
         return total;
+    }
+
+    private List<LineItem> getLineItems(Cart cart) {
+        return cart.getItems()
+            .stream()
+            .map(this::toLineItem)
+            .toList();
+    }
+
+    private LineItem toLineItem(CartItem cartItem) {
+        Product product = cartItem.getProduct();
+
+        String name = product.getName();
+        long quantity = cartItem.getQuantity().longValue();
+        long unitAmount = product.getPrice().movePointRight(2).longValueExact();
+
+        var productData = ProductData.builder()
+            .setName(name)
+            .build();
+
+        var priceData = PriceData.builder()
+            .setCurrency("eur")
+            .setUnitAmount(unitAmount)
+            .setProductData(productData)
+            .build();
+
+        return LineItem.builder()
+            .setQuantity(quantity)
+            .setPriceData(priceData)
+            .build();
     }
 
 }
