@@ -9,6 +9,7 @@ import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.CartRepository;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
+import com.stripe.net.RequestOptions;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.param.checkout.SessionCreateParams.LineItem;
 import com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData;
@@ -38,7 +39,7 @@ public class StripePaymentService implements IPaymentService {
 
 
     @Override
-    public String startCheckout(UUID userId) {
+    public String startCheckout(UUID userId, UUID idempotencyKey) {
         log.info("Payment process started");
 
         Cart cart = getCart(userId);
@@ -47,18 +48,23 @@ public class StripePaymentService implements IPaymentService {
         BigDecimal cartPrice = getCartPrice(cart);
         List<LineItem> lineItems = getLineItems(cart);
 
-        SessionCreateParams params = SessionCreateParams.builder()
+        var params = SessionCreateParams.builder()
+            .setClientReferenceId(cart.getId().toString())
             .setMode(Mode.PAYMENT)
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)
             .setCancelUrl(cancelUrl)
             .build();
 
+        var options = RequestOptions.builder()
+            .setIdempotencyKey(idempotencyKey.toString())
+            .build();
+
         try {
             var session = stripeClient.v1()
                 .checkout()
                 .sessions()
-                .create(params);
+                .create(params, options);
 
             return session.getUrl();
 
