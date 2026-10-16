@@ -33,18 +33,18 @@ public class AuthenticationService implements IAuthenticationService {
         log.info("Starting login attempt for user");
 
         Authentication authentication = authManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        loginRequest.getEmail(),
-                        loginRequest.getPassword()
-                )
+            new UsernamePasswordAuthenticationToken(
+                loginRequest.getEmail(),
+                loginRequest.getPassword()
+            )
         );
 
         User user = (User) authentication.getPrincipal();
 
         if (user == null) {
             log.error(
-                    "Failed to get valid principal for user, email={}",
-                    loginRequest.getEmail()
+                "Failed to get valid principal for user, email={}",
+                loginRequest.getEmail()
             );
 
             throw new RuntimeException("Invalid email or password");
@@ -68,15 +68,15 @@ public class AuthenticationService implements IAuthenticationService {
             userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
             log.error(
-                    "Failed to save user, id={}, name={}",
-                    user.getId(),
-                    user.getDisplayName()
+                "Failed to save user, id={}, name={}",
+                user.getId(),
+                user.getDisplayName()
             );
 
             throw new ResourceAlreadyExists(
-                    "Email is already used",
-                    "user",
-                    user.getId().toString()
+                "Email is already used",
+                "user",
+                user.getId().toString()
             );
         }
 

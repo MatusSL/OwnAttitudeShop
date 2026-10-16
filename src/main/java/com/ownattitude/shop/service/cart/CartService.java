@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,19 +36,19 @@ public class CartService implements ICartService {
     @Transactional(readOnly = true)
     public List<CartDto> getAllByUserId(UUID userId) {
         return cartRepository.findAllByUserId(userId)
-                .stream()
-                .map(this::toCartDto)
-                .toList();
+            .stream()
+            .map(this::toCartDto)
+            .toList();
     }
 
     private CartDto toCartDto(Cart cart) {
         CartDto dto = new CartDto();
         dto.setId(cart.getId());
         dto.setItems(
-                cart.getItems()
-                        .stream()
-                        .map(this::toCartItemDto)
-                        .toList()
+            cart.getItems()
+                .stream()
+                .map(this::toCartItemDto)
+                .toList()
         );
         dto.setStatus(cart.getStatus());
         return dto;
@@ -70,33 +71,33 @@ public class CartService implements ICartService {
     public CartItemDto addToCart(UUID userId, UUID productId, Integer quantity) throws CartException, ResourceNotFoundException {
         if (quantity <= 0) {
             log.error(
-                    "Failed to add to cart due to quantity being non-positive quantity={}",
-                    quantity
+                "Failed to add to cart due to quantity being non-positive quantity={}",
+                quantity
             );
             throw new CartException(
-                    "Cart quantity must be positive",
-                    userId.toString(),
-                    productId.toString()
+                "Cart quantity must be positive",
+                userId.toString(),
+                productId.toString()
             );
         }
 
         User user = userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found", "user", userId.toString()));
+            .orElseThrow(() -> new ResourceNotFoundException("User not found", "user", userId.toString()));
 
         Cart cart = findActiveCartForUpdate(userId).orElseGet(() -> createCart(user));
 
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found", "product", productId.toString()));
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found", "product", productId.toString()));
 
         if (quantity > product.getStock()) {
             log.error(
-                    "Failed to add to cart due to requested quantity is more than stock, quantity={}",
-                    quantity
+                "Failed to add to cart due to requested quantity is more than stock, quantity={}",
+                quantity
             );
             throw new CartException(
-                    "Cannot buy more than stock",
-                    userId.toString(),
-                    productId.toString()
+                "Cannot buy more than stock",
+                userId.toString(),
+                productId.toString()
             );
         }
 
@@ -113,13 +114,13 @@ public class CartService implements ICartService {
 
             if (currentQuantity + quantity > product.getStock()) {
                 log.error(
-                        "Failed to add to cart due to requested quantity is more than stock, quantity={}",
-                        quantity
+                    "Failed to add to cart due to requested quantity is more than stock, quantity={}",
+                    quantity
                 );
                 throw new CartException(
-                        "Cannot buy more than stock",
-                        userId.toString(),
-                        productId.toString()
+                    "Cannot buy more than stock",
+                    userId.toString(),
+                    productId.toString()
                 );
             }
 
@@ -141,12 +142,17 @@ public class CartService implements ICartService {
     @Transactional
     public void removeFromCart(UUID userId, UUID productId) {
         Cart cart = findActiveCartForUpdate(userId)
-                .orElseThrow(() -> notFound("Cart not found", "cart", userId, productId));
+            .orElseThrow(() -> notFound("Cart not found", "cart", userId, productId));
 
         CartItem item = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId)
-                .orElseThrow(() -> notFound("Cart item not found", "cartItem", productId, userId));
+            .orElseThrow(() -> notFound("Cart item not found", "cartItem", productId, userId));
 
         cart.removeItem(item);
+    }
+
+    @Override
+    public BigDecimal calculateCartPrice(UUID userId) throws ResourceNotFoundException {
+        return cartRepository.calculateActiveCartPriceByUserId(userId);
     }
 
     private ResourceNotFoundException notFound(String message, String resource, UUID resourceId, UUID contextId) {

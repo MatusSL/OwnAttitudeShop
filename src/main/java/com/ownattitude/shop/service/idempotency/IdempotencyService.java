@@ -19,17 +19,17 @@ public class IdempotencyService implements IIdempotencyService {
 
         if (!claimed) {
             log.info(
-                    "Duplicate request detected: idempotency key already claimed, userId={}, key={}",
-                    userId,
-                    key
+                "Duplicate request detected: idempotency key already claimed, userId={}, key={}",
+                userId,
+                key
             );
             return false;
         }
 
         log.debug(
-                "Idempotency key claimed: userId={}, key={}",
-                userId,
-                key
+            "Idempotency key claimed: userId={}, key={}",
+            userId,
+            key
         );
         return true;
     }

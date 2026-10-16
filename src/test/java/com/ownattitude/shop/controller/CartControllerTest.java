@@ -1,9 +1,9 @@
 package com.ownattitude.shop.controller;
 
-import com.ownattitude.shop.config.JwtAuthentificationFilter;
 import com.ownattitude.shop.dto.CartItemDto;
 import com.ownattitude.shop.entity.User;
 import com.ownattitude.shop.enums.Role;
+import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.service.cart.ICartService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,7 +41,7 @@ class CartControllerTest {
 
     @MockitoBean
     private ICartService cartService;
-    
+
 
     @Test
     void addToCartReturnsOkAndCallsService() throws Exception {

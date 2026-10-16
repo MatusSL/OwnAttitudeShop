@@ -8,7 +8,6 @@ import com.ownattitude.shop.response.ApiResponse;
 import com.ownattitude.shop.service.cart.ICartService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -22,29 +21,29 @@ import java.util.UUID;
 public class CartController {
     private final ICartService cartService;
 
-    @GetMapping("/")
+    @GetMapping
     public ResponseEntity<ApiResponse> getCarts(@AuthenticationPrincipal User user) {
         List<CartDto> carts = cartService.getAllByUserId(user.getId());
-        return ResponseEntity.ok(new ApiResponse(HttpStatus.OK, carts, "success"));
+        return ResponseEntity.ok(new ApiResponse(carts, "success"));
     }
 
     @PostMapping("/items")
     public ResponseEntity<ApiResponse> addToCart(
-            @AuthenticationPrincipal User user,
-            @Valid @RequestBody AddToCartRequest addToCartRequest
+        @AuthenticationPrincipal User user,
+        @Valid @RequestBody AddToCartRequest addToCartRequest
     ) {
         UUID productId = addToCartRequest.getProductId();
         Integer quantity = addToCartRequest.getQuantity();
 
         CartItemDto addedItem = cartService.addToCart(user.getId(), productId, quantity);
-        String message = "Product %s added to cart".formatted(addedItem.getProductName());
-        return ResponseEntity.ok(new ApiResponse(HttpStatus.OK, null, message));
+        String message = "Product %s added to cart" .formatted(addedItem.getProductName());
+        return ResponseEntity.ok(new ApiResponse(null, message));
     }
 
     @DeleteMapping("/items/{productId}")
     public ResponseEntity<ApiResponse> removeFromCart(
-            @AuthenticationPrincipal User user,
-            @PathVariable UUID productId
+        @AuthenticationPrincipal User user,
+        @PathVariable UUID productId
     ) {
         cartService.removeFromCart(user.getId(), productId);
         return ResponseEntity.noContent().build();

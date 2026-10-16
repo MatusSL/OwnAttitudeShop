@@ -1,5 +1,7 @@
 package com.ownattitude.shop.config;
 
+import com.ownattitude.shop.filter.AuthRateLimitFilter;
+import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,44 +31,40 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) {
         var rateLimitFilter =
-                new AuthRateLimitFilter(rateLimitService, apiPrefix);
+            new AuthRateLimitFilter(rateLimitService, apiPrefix);
 
         return http
-                .csrf(AbstractHttpConfigurer::disable)
-                .authorizeHttpRequests(auth -> auth
-                        // ----- /products/ -----
-                        .requestMatchers(HttpMethod.GET, "/api/v1/products/**")
-                        .permitAll()
+            .csrf(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(auth -> auth
 
-                        .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
-                        .hasAuthority("ADMIN")
+                // ----- /products/ -----
+                .requestMatchers(HttpMethod.GET, "/api/v1/products/**")
+                .permitAll()
 
-                        .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
-                        .hasAuthority("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
+                .hasAuthority("ADMIN")
 
-                        .requestMatchers(HttpMethod.DELETE, "/api/v1/products/**")
-                        .hasAuthority("ADMIN")
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
+                .hasAuthority("ADMIN")
 
-                        // ----- /auth/ -----
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/**")
-                        .permitAll()
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/products/**")
+                .hasAuthority("ADMIN")
 
-                        // ----- /demo/ -----
-                        .requestMatchers(HttpMethod.GET, "/api/v1/demo/**")
-                        .permitAll()
+                // ----- /auth/ -----
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/**")
+                .permitAll()
 
+                .anyRequest().authenticated()
+            )
+            .sessionManagement(session ->
+                session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            )
+            .authenticationProvider(authProvider)
 
-                        .anyRequest().authenticated()
-                )
-                .sessionManagement(session ->
-                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-                )
-                .authenticationProvider(authProvider)
+            // ----- FILTERS -----
+            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(rateLimitFilter, JwtAuthentificationFilter.class)
 
-                // ----- FILTERS -----
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(rateLimitFilter, JwtAuthentificationFilter.class)
-
-                .build();
+            .build();
     }
 }

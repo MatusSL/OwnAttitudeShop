@@ -1,4 +1,4 @@
-package com.ownattitude.shop.config;
+package com.ownattitude.shop.filter;
 
 import com.ownattitude.shop.service.jwt.JwtService;
 import jakarta.servlet.FilterChain;
@@ -25,9 +25,9 @@ public class JwtAuthentificationFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(
-            @NotNull HttpServletRequest request,
-            @NotNull HttpServletResponse response,
-            @NotNull FilterChain filterChain
+        @NotNull HttpServletRequest request,
+        @NotNull HttpServletResponse response,
+        @NotNull FilterChain filterChain
     ) throws ServletException, IOException {
         final String header = request.getHeader("Authorization");
 
@@ -53,9 +53,9 @@ public class JwtAuthentificationFilter extends OncePerRequestFilter {
             }
 
             var authToken = new UsernamePasswordAuthenticationToken(
-                    userDetails,
-                    null,
-                    userDetails.getAuthorities()
+                userDetails,
+                null,
+                userDetails.getAuthorities()
             );
             authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             SecurityContextHolder.getContext().setAuthentication(authToken);

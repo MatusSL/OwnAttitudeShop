@@ -28,10 +28,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ProductImageService implements IProductImageService {
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "image/avif"
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/avif"
     );
 
     private final ProductImageRepository productImageRepository;
@@ -41,26 +41,26 @@ public class ProductImageService implements IProductImageService {
     @Override
     @Transactional
     public ProductImageResponse upload(
-            UUID productId,
-            AddProductImageRequest request,
-            MultipartFile file
+        UUID productId,
+        AddProductImageRequest request,
+        MultipartFile file
     ) throws ResourceAlreadyExists, ResourceNotFoundException {
         log.info("Attempting to upload products image with id: {}", productId);
 
         validate(file);
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found",
-                        "image",
-                        productId.toString()
-                ));
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Product not found",
+                "image",
+                productId.toString()
+            ));
 
         if (request.getType() == ProductImageType.COVER
-                && productImageRepository.existsByProductIdAndType(productId, ProductImageType.COVER)) {
+            && productImageRepository.existsByProductIdAndType(productId, ProductImageType.COVER)) {
             throw new ResourceAlreadyExists(
-                    "Product already has a cover image",
-                    "image",
-                    productId.toString()
+                "Product already has a cover image",
+                "image",
+                productId.toString()
             );
         }
 
@@ -93,9 +93,9 @@ public class ProductImageService implements IProductImageService {
             return new ProductImageContent(storedImage.content(), contentType, image.getFileName());
         } catch (ImageObjectNotFoundException e) {
             throw new ResourceNotFoundException(
-                    "Content for image not found",
-                    "image",
-                    imageId.toString()
+                "Content for image not found",
+                "image",
+                imageId.toString()
             );
         }
     }
@@ -113,11 +113,11 @@ public class ProductImageService implements IProductImageService {
 
     private ProductImage findImage(UUID productId, UUID imageId) throws ResourceNotFoundException, ResponseStatusException {
         return productImageRepository.findByIdAndProductId(imageId, productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Image not found",
-                        "image",
-                        imageId.toString()
-                ));
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Image not found",
+                "image",
+                imageId.toString()
+            ));
     }
 
     private void validate(MultipartFile file) {
@@ -147,13 +147,13 @@ public class ProductImageService implements IProductImageService {
 
     private ProductImageResponse toResponse(ProductImage image) {
         return new ProductImageResponse(
-                image.getId(),
-                image.getFileName(),
-                image.getFileType(),
-                image.getType(),
-                image.getAltText(),
-                image.getSortOrder(),
-                null
+            image.getId(),
+            image.getFileName(),
+            image.getFileType(),
+            image.getType(),
+            image.getAltText(),
+            image.getSortOrder(),
+            null
         );
     }
 }

@@ -32,31 +32,31 @@ public class ProductService implements IProductService {
     @Override
     public ProductDto getProductById(UUID id) {
         return productRepository
-                .findByIdWithAllImages(id)
-                .map(product -> toProductDto(product, true))
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found",
-                        "product",
-                        id.toString()
-                ));
+            .findByIdWithAllImages(id)
+            .map(product -> toProductDto(product, true))
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Product not found",
+                "product",
+                id.toString()
+            ));
     }
 
     @Override
     public List<ProductWithCoverDto> getAllProducts() {
         return productRepository
-                .findAllWithCover(ProductImageType.COVER)
-                .stream()
-                .map(this::toProductWithCoverDto)
-                .toList();
+            .findAllWithCover(ProductImageType.COVER)
+            .stream()
+            .map(this::toProductWithCoverDto)
+            .toList();
     }
 
     @Override
     public List<ProductWithCoverDto> getAllProductsByCategory(ProductCategory category) {
         return productRepository
-                .findAllByCategoryWithCover(category, ProductImageType.COVER)
-                .stream()
-                .map(this::toProductWithCoverDto)
-                .toList();
+            .findAllByCategoryWithCover(category, ProductImageType.COVER)
+            .stream()
+            .map(this::toProductWithCoverDto)
+            .toList();
     }
 
     @Override
@@ -88,20 +88,20 @@ public class ProductService implements IProductService {
 
     private ProductWithCoverDto toProductWithCoverDto(ProductWithCover productWithCover) {
         return new ProductWithCoverDto(
-                toProductDto(productWithCover.getProduct(), false),
-                productWithCover.getCover() == null ? null : toImageResponse(productWithCover.getCover())
+            toProductDto(productWithCover.getProduct(), false),
+            productWithCover.getCover() == null ? null : toImageResponse(productWithCover.getCover())
         );
     }
 
     private ProductImageResponse toImageResponse(ProductImage image) {
         return new ProductImageResponse(
-                image.getId(),
-                image.getFileName(),
-                image.getFileType(),
-                image.getType(),
-                image.getAltText(),
-                image.getSortOrder(),
-                "%s/products/%s/images/%s/content".formatted(apiPrefix, image.getProduct().getId(), image.getId())
+            image.getId(),
+            image.getFileName(),
+            image.getFileType(),
+            image.getType(),
+            image.getAltText(),
+            image.getSortOrder(),
+            "%s/products/%s/images/%s/content" .formatted(apiPrefix, image.getProduct().getId(), image.getId())
         );
     }
 
@@ -158,11 +158,11 @@ public class ProductService implements IProductService {
 
     private Product findProduct(UUID id) {
         return productRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Product not found",
-                        "product",
-                        id.toString()
-                ));
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Product not found",
+                "product",
+                id.toString()
+            ));
     }
 
     @Override

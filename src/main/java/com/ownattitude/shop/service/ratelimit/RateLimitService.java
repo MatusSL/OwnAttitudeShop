@@ -13,15 +13,15 @@ public class RateLimitService implements IRateLimitService {
     }
 
     private final ConcurrentMap<BucketKey, Bucket> buckets =
-            new ConcurrentHashMap<>();
+        new ConcurrentHashMap<>();
 
     @Override
     public RateLimitResult tryConsume(RateLimitConfig config, String clientId) {
         BucketKey key = new BucketKey(config, clientId);
 
         Bucket bucket = buckets.computeIfAbsent(
-                key,
-                ignored -> createBucket(config)
+            key,
+            ignored -> createBucket(config)
         );
 
         var probe = bucket.tryConsumeAndReturnRemaining(1);
@@ -31,7 +31,7 @@ public class RateLimitService implements IRateLimitService {
         }
 
         long retryAfterSeconds = (long) Math.ceil(
-                probe.getNanosToWaitForRefill() / 1_000_000_000.0
+            probe.getNanosToWaitForRefill() / 1_000_000_000.0
         );
 
         return new RateLimitResult(false, retryAfterSeconds);
@@ -40,13 +40,13 @@ public class RateLimitService implements IRateLimitService {
 
     private Bucket createBucket(RateLimitConfig config) {
         return Bucket.builder()
-                .addLimit(limit -> limit
-                        .capacity(config.getCapacity())
-                        .refillGreedy(
-                                config.getCapacity(),
-                                config.getRefillPeriod()
-                        ))
-                .build();
+            .addLimit(limit -> limit
+                .capacity(config.getCapacity())
+                .refillGreedy(
+                    config.getCapacity(),
+                    config.getRefillPeriod()
+                ))
+            .build();
     }
 
 }

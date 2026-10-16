@@ -15,34 +15,34 @@ import java.util.UUID;
 
 public interface ProductRepository extends JpaRepository<Product, UUID> {
     @Query("""
-        SELECT new com.ownattitude.shop.model.ProductWithCover (
-            product, image
-        )
-        FROM Product product
-        LEFT JOIN product.images image
-            ON image.type = :coverType
-    """)
+            SELECT new com.ownattitude.shop.model.ProductWithCover (
+                product, image
+            )
+            FROM Product product
+            LEFT JOIN product.images image
+                ON image.type = :coverType
+        """)
     List<ProductWithCover> findAllWithCover(@Param("coverType") ProductImageType coverType);
 
     @EntityGraph(attributePaths = "images")
     @Query("""
-        SELECT product
-        FROM Product product
-        WHERE product.id = :id
-    """)
+            SELECT product
+            FROM Product product
+            WHERE product.id = :id
+        """)
     Optional<Product> findByIdWithAllImages(@Param("id") UUID id);
 
     @Query("""
-        SELECT new com.ownattitude.shop.model.ProductWithCover(
-            product, image
-        )
-        FROM Product product
-        LEFT JOIN product.images image
-            ON image.type = :coverType
-        WHERE product.category = :category
-    """)
+            SELECT new com.ownattitude.shop.model.ProductWithCover(
+                product, image
+            )
+            FROM Product product
+            LEFT JOIN product.images image
+                ON image.type = :coverType
+            WHERE product.category = :category
+        """)
     List<ProductWithCover> findAllByCategoryWithCover(
-            @Param("category") ProductCategory category,
-            @Param("coverType") ProductImageType coverType
+        @Param("category") ProductCategory category,
+        @Param("coverType") ProductImageType coverType
     );
 }

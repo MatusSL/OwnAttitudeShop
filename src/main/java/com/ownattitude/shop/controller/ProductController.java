@@ -21,24 +21,23 @@ import java.util.UUID;
 public class ProductController {
     private final IProductService productService;
 
-    @GetMapping("/")
+    @GetMapping
     public ResponseEntity<ApiResponse> getProducts() {
         var productWithCoverDtos = productService.getAllProducts();
 
         return ResponseEntity.ok(new ApiResponse(
-                HttpStatus.OK,
-                productWithCoverDtos,
-                "success"
+            productWithCoverDtos,
+            "success"
         ));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse> getProduct(@PathVariable UUID id) {
         ProductDto productDto = productService.getProductById(id);
+
         return ResponseEntity.ok(new ApiResponse(
-                HttpStatus.OK,
-                productDto,
-                "success"
+            productDto,
+            "success"
         ));
     }
 
@@ -47,45 +46,42 @@ public class ProductController {
         var categoryProductsDto = productService.getAllProductsByCategory(category);
 
         return ResponseEntity.ok(new ApiResponse(
-                HttpStatus.OK,
-                categoryProductsDto,
-                "success"
+            categoryProductsDto,
+            "success"
         ));
     }
 
-    @PostMapping("/")
+    @PostMapping
     public ResponseEntity<ApiResponse> addProduct(@RequestBody @Valid AddProductRequest requestProduct) {
         UUID productId = productService.addProduct(requestProduct);
+
         return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse(
-                HttpStatus.CREATED,
-                Map.of("id", productId),
-                "success"
+            Map.of("id", productId),
+            "success"
         ));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse> replaceProduct(
-            @PathVariable UUID id,
-            @RequestBody @Valid AddProductRequest requestProduct
+        @PathVariable UUID id,
+        @RequestBody @Valid AddProductRequest requestProduct
     ) {
         productService.replaceProduct(requestProduct, id);
         return ResponseEntity.ok(new ApiResponse(
-                HttpStatus.OK,
-                requestProduct,
-                "success"
+            requestProduct,
+            "success"
         ));
     }
 
     @PatchMapping("/{id}")
     public ResponseEntity<ApiResponse> patchProduct(
-            @PathVariable UUID id,
-            @RequestBody @Valid UpdateProductRequest requestProduct
+        @PathVariable UUID id,
+        @RequestBody @Valid UpdateProductRequest requestProduct
     ) {
         productService.patchProduct(requestProduct, id);
         return ResponseEntity.ok(new ApiResponse(
-                HttpStatus.OK,
-                requestProduct,
-                "success"
+            requestProduct,
+            "success"
         ));
     }
 

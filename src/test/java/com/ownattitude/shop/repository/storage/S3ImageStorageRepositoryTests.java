@@ -1,6 +1,6 @@
 package com.ownattitude.shop.repository.storage;
 
-import com.ownattitude.shop.config.S3StorageProperties;
+import com.ownattitude.shop.properties.S3StorageProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

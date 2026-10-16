@@ -28,9 +28,9 @@ public class Product {
     private UUID id;
 
     @OneToMany(
-            mappedBy = "product",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true
+        mappedBy = "product",
+        cascade = CascadeType.ALL,
+        orphanRemoval = true
     )
     @OrderBy(value = "sortOrder ASC")
     private List<ProductImage> images = new ArrayList<>();
