@@ -19,15 +19,22 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class StripePaymentServiceTest {
-    @Mock private CartRepository cartRepository;
-    @Mock private StripeClient stripeClient;
+    @Mock
+    private CartRepository cartRepository;
+    @Mock
+    private StripeClient stripeClient;
     private StripePaymentService service;
+
     private final UUID userId = UUID.randomUUID();
+    private final UUID idempotencyKey = UUID.randomUUID();
+
     private Cart cart;
 
     @BeforeEach
@@ -52,7 +59,7 @@ class StripePaymentServiceTest {
 
     @Test
     void rejectsEmptyCartWithUserContext() {
-        assertThatThrownBy(() -> service.startCheckout(userId))
+        assertThatThrownBy(() -> service.startCheckout(userId, idempotencyKey))
             .isInstanceOfSatisfying(CartException.class, ex -> {
                 assertThat(ex.getMessage()).isEqualTo("Cart is empty");
                 assertThat(ex.getUserId()).isEqualTo(userId.toString());
@@ -65,7 +72,7 @@ class StripePaymentServiceTest {
     @ValueSource(ints = {0, -1})
     void rejectsInvalidQuantitiesBeforeCalculatingPrice(int quantity) {
         Product product = addItem("0.00", quantity, 5);
-        assertThatThrownBy(() -> service.startCheckout(userId))
+        assertThatThrownBy(() -> service.startCheckout(userId, idempotencyKey))
             .isInstanceOfSatisfying(CartException.class, ex -> {
                 assertThat(ex.getMessage()).isEqualTo("Cart item quantity must be greater than zero");
                 assertThat(ex.getUserId()).isEqualTo(userId.toString());
@@ -77,7 +84,7 @@ class StripePaymentServiceTest {
     @Test
     void rejectsInsufficientStockWithProductContext() {
         Product product = addItem("20.25", 2, 1);
-        assertThatThrownBy(() -> service.startCheckout(userId))
+        assertThatThrownBy(() -> service.startCheckout(userId, idempotencyKey))
             .isInstanceOfSatisfying(CartException.class, ex -> {
                 assertThat(ex.getMessage()).isEqualTo("Requested quantity exceeds available stock");
                 assertThat(ex.getProductId()).isEqualTo(product.getId().toString());
@@ -90,7 +97,7 @@ class StripePaymentServiceTest {
     void rejectsNonPositiveProductPriceEvenWhenOtherItemsArePaid(String price) {
         addItem("20.25", 2, 5);
         Product invalidProduct = addItem(price, 1, 5);
-        assertThatThrownBy(() -> service.startCheckout(userId))
+        assertThatThrownBy(() -> service.startCheckout(userId, idempotencyKey))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("Product price must be greater than zero")
             .hasMessageContaining(invalidProduct.getId().toString());
