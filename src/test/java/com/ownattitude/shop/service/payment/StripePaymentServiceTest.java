@@ -40,19 +40,22 @@ class StripePaymentServiceTest {
     @BeforeEach
     void setUp() {
         service = new StripePaymentService(stripeClient, cartRepository);
-        cart = new Cart();
-        cart.setId(UUID.randomUUID());
+        cart = Cart.builder()
+            .id(UUID.randomUUID())
+            .build();
         when(cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenReturn(Optional.of(cart));
     }
 
     private Product addItem(String price, int quantity, int stock) {
-        Product product = new Product();
-        product.setId(UUID.randomUUID());
-        product.setPrice(new BigDecimal(price));
-        product.setStock(stock);
-        CartItem item = new CartItem();
-        item.setProduct(product);
-        item.setQuantity(quantity);
+        Product product = Product.builder()
+            .id(UUID.randomUUID())
+            .price(new BigDecimal(price))
+            .stock(stock)
+            .build();
+        CartItem item = CartItem.builder()
+            .product(product)
+            .quantity(quantity)
+            .build();
         cart.addItem(item);
         return product;
     }

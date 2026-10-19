@@ -27,6 +27,7 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Builder.Default
     @OneToMany(
         mappedBy = "product",
         cascade = CascadeType.ALL,

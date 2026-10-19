@@ -60,8 +60,9 @@ public class CartService implements ICartService {
     }
 
     private Cart createCart(User user) {
-        Cart cart = new Cart();
-        cart.setUser(user);
+        Cart cart = Cart.builder()
+            .user(user)
+            .build();
         cartRepository.save(cart);
         return cart;
     }
@@ -128,10 +129,10 @@ public class CartService implements ICartService {
             return toCartItemDto(presentCartItem);
         }
 
-        CartItem item = new CartItem();
-
-        item.setProduct(product);
-        item.setQuantity(quantity);
+        CartItem item = CartItem.builder()
+            .product(product)
+            .quantity(quantity)
+            .build();
 
         cart.addItem(item);
         cartItemRepository.save(item);

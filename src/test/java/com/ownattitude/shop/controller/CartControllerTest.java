@@ -48,12 +48,13 @@ class CartControllerTest {
         UUID userId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
 
-        User authenticatedUser = new User();
-        authenticatedUser.setId(userId);
-        authenticatedUser.setDisplayName("Test User");
-        authenticatedUser.setEmail("test@example.com");
-        authenticatedUser.setPasswordHash("password");
-        authenticatedUser.setRole(Role.USER);
+        User authenticatedUser = User.builder()
+            .id(userId)
+            .displayName("Test User")
+            .email("test@example.com")
+            .passwordHash("password")
+            .role(Role.USER)
+            .build();
 
         CartItemDto addedItem = new CartItemDto();
         addedItem.setProductName("Test Hoodie");
