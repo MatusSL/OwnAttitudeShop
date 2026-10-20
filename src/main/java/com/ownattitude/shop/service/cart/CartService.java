@@ -42,16 +42,15 @@ public class CartService implements ICartService {
     }
 
     private CartDto toCartDto(Cart cart) {
-        CartDto dto = new CartDto();
-        dto.setId(cart.getId());
-        dto.setItems(
-            cart.getItems()
+        return CartDto.builder()
+            .id(cart.getId())
+            .items(cart.getItems()
                 .stream()
                 .map(this::toCartItemDto)
                 .toList()
-        );
-        dto.setStatus(cart.getStatus());
-        return dto;
+            )
+            .status(cart.getStatus())
+            .build();
     }
 
     @Transactional

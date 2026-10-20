@@ -71,19 +71,32 @@ public class ProductService implements IProductService {
     }
 
     private ProductDto toProductDto(Product product, boolean includeImages) {
-        ProductDto productDto = new ProductDto();
-        productDto.setId(product.getId());
+//        ProductDto productDto = new ProductDto();
+        ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
+            .id(product.getId())
+            .images(
+                product.getImages()
+                    .stream()
+                    .map(this::toImageResponse)
+                    .toList()
+            ).name(product.getName())
+            .price(product.getPrice())
+            .size(product.getSize())
+            .weight(product.getWeight())
+            .stock(product.getStock())
+            .description(product.getDescription())
+            .category(product.getCategory());
+
         if (includeImages) {
-            productDto.setImages(product.getImages().stream().map(this::toImageResponse).toList());
+            productDto.images(
+                product.getImages()
+                    .stream()
+                    .map(this::toImageResponse)
+                    .toList()
+            );
         }
-        productDto.setName(product.getName());
-        productDto.setPrice(product.getPrice());
-        productDto.setSize(product.getSize());
-        productDto.setWeight(product.getWeight());
-        productDto.setStock(product.getStock());
-        productDto.setCategory(product.getCategory());
-        productDto.setDescription(product.getDescription());
-        return productDto;
+
+        return productDto.build();
     }
 
     private ProductWithCoverDto toProductWithCoverDto(ProductWithCover productWithCover) {
@@ -101,7 +114,7 @@ public class ProductService implements IProductService {
             image.getType(),
             image.getAltText(),
             image.getSortOrder(),
-            "%s/products/%s/images/%s/content" .formatted(apiPrefix, image.getProduct().getId(), image.getId())
+            "%s/products/%s/images/%s/content".formatted(apiPrefix, image.getProduct().getId(), image.getId())
         );
     }
 

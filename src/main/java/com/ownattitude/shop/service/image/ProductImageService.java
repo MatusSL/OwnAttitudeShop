@@ -72,6 +72,7 @@ public class ProductImageService implements IProductImageService {
             .altText(request.getAltText())
             .sortOrder(request.getSortOrder())
             .build();
+
         image = productImageRepository.saveAndFlush(image);
 
         try {
@@ -92,6 +93,7 @@ public class ProductImageService implements IProductImageService {
             ImageStorageRepository.StoredImage storedImage = imageStorageRepository.get(objectKey(productId, imageId));
             String contentType = storedImage.contentType() == null ? image.getFileType() : storedImage.contentType();
             return new ProductImageContent(storedImage.content(), contentType, image.getFileName());
+
         } catch (ImageObjectNotFoundException e) {
             throw new ResourceNotFoundException(
                 "Content for image not found",
