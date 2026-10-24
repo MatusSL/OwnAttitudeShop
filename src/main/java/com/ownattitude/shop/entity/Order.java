@@ -21,7 +21,13 @@ import java.util.UUID;
 @Getter
 @Setter
 @Builder
-@Table(name = "orders")
+@Table(
+    name = "orders",
+    uniqueConstraints = @UniqueConstraint(
+        name = "uk_orders_user_id_idempotency_key",
+        columnNames = {"user_id", "idempotency_key"}
+    )
+)
 @NoArgsConstructor
 @AllArgsConstructor
 public class Order {
@@ -52,6 +58,9 @@ public class Order {
 
     @Column(unique = true)
     private String paymentSessionId;
+
+    @Column(name = "idempotency_key", nullable = false)
+    private UUID idempotencyKey;
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
