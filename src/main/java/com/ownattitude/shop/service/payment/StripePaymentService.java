@@ -134,13 +134,15 @@ public class StripePaymentService implements IPaymentService {
     }
 
     private List<LineItem> getLineItems(Order order) {
+        String currency = order.getCurrency();
+        
         return order.getItems()
             .stream()
-            .map(this::toLineItem)
+            .map(item -> toLineItem(item, currency))
             .toList();
     }
 
-    private LineItem toLineItem(OrderItem orderItem) {
+    private LineItem toLineItem(OrderItem orderItem, String currency) {
         String name = orderItem.getProductName();
         long quantity = orderItem.getQuantity().longValue();
 
@@ -153,7 +155,7 @@ public class StripePaymentService implements IPaymentService {
             .build();
 
         var priceData = PriceData.builder()
-            .setCurrency("eur")
+            .setCurrency(currency)
             .setUnitAmount(unitAmount)
             .setProductData(productData)
             .build();
