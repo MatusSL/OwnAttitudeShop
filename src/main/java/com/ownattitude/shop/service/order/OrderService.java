@@ -6,6 +6,7 @@ import com.ownattitude.shop.entity.Cart;
 import com.ownattitude.shop.entity.CartItem;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.OrderItem;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,7 +35,31 @@ public class OrderService implements IOrderService {
     public Order createPendingCartOrder(Cart cart) {
         Order order = createOrder(cart);
         assignOrderItems(cart, order);
+
         return orderRepository.save(order);
+    }
+
+    @Override
+    @Transactional
+    public void attachPaymentSessionId(UUID orderId, String paymentSessionId) throws ResourceNotFoundException {
+        Order order = orderRepository.findById(orderId)
+            .orElseThrow(() -> {
+                    log.debug(
+                        "Failed to find order by id for payment session attachment orderId={}, paymentSessionId={}",
+                        orderId,
+                        paymentSessionId
+                    );
+
+                    return new ResourceNotFoundException(
+                        "Failed to attach payment session id",
+                        "order",
+                        orderId.toString()
+                    );
+                }
+            );
+
+        order.setPaymentSessionId(paymentSessionId);
+        orderRepository.save(order);
     }
 
     @Override

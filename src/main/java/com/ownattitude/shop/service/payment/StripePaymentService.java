@@ -1,11 +1,11 @@
 package com.ownattitude.shop.service.payment;
 
-import com.ownattitude.shop.entity.Cart;
-import com.ownattitude.shop.entity.CartItem;
-import com.ownattitude.shop.entity.Product;
+import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.service.cart.CartService;
+import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
 import com.stripe.net.RequestOptions;
@@ -29,6 +29,7 @@ import java.util.UUID;
 public class StripePaymentService implements IPaymentService {
     private final StripeClient stripeClient;
     private final CartService cartService;
+    private final OrderService orderService;
 
     @Value("${stripe.success-url}")
     private String successUrl;
@@ -44,11 +45,11 @@ public class StripePaymentService implements IPaymentService {
         Cart cart = cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE);
         validateCart(cart, userId);
 
-        BigDecimal cartPrice = getCartPrice(cart);
-        List<LineItem> lineItems = getLineItems(cart);
+        Order order = orderService.createPendingCartOrder(cart);
+        List<LineItem> lineItems = getLineItems(order);
 
         var params = SessionCreateParams.builder()
-            .setClientReferenceId(cart.getId().toString())
+            .setClientReferenceId(order.getId().toString())
             .setMode(Mode.PAYMENT)
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)
@@ -65,9 +66,10 @@ public class StripePaymentService implements IPaymentService {
                 .sessions()
                 .create(params, options);
 
+            orderService.attachPaymentSessionId(order.getId(), session.getId());
             return session.getUrl();
 
-        } catch (StripeException exception) {
+        } catch (StripeException | ResourceNotFoundException exception) {
             throw new IllegalStateException(
                 "Failed to create Stripe checkout session",
                 exception
@@ -76,6 +78,11 @@ public class StripePaymentService implements IPaymentService {
     }
 
     private void validateCart(Cart cart, UUID userId) {
+        validateQuantityAndStock(cart, userId);
+        validatePrices(cart, userId);
+    }
+
+    private static void validateQuantityAndStock(Cart cart, UUID userId) {
         if (cart.getItems().isEmpty()) {
             log.info(
                 "Checkout rejected because cart is empty, cart={} user={}",
@@ -111,46 +118,35 @@ public class StripePaymentService implements IPaymentService {
         }
     }
 
-    private BigDecimal getCartPrice(Cart cart) throws IllegalStateException {
-        BigDecimal total = BigDecimal.ZERO;
-
+    private void validatePrices(Cart cart, UUID userId) throws CartException {
         for (CartItem item : cart.getItems()) {
-            BigDecimal price = item.getProduct().getPrice();
+            Product product = item.getProduct();
+            BigDecimal price = product.getPrice();
 
             if (price.signum() <= 0) {
-                throw new IllegalStateException(
-                    "Product price must be greater than zero, product="
-                        + item.getProduct().getId()
+                throw new CartException(
+                    "Product price must be greater than zero",
+                    userId.toString(), product.getId().toString()
                 );
             }
 
-            total = total.add(
-                price.multiply(BigDecimal.valueOf(item.getQuantity()))
-            );
         }
-
-        if (total.signum() <= 0) {
-            throw new IllegalStateException(
-                "Cart total must be greater than zero, cart=" + cart.getId()
-            );
-        }
-
-        return total;
     }
 
-    private List<LineItem> getLineItems(Cart cart) {
-        return cart.getItems()
+    private List<LineItem> getLineItems(Order order) {
+        return order.getItems()
             .stream()
             .map(this::toLineItem)
             .toList();
     }
 
-    private LineItem toLineItem(CartItem cartItem) {
-        Product product = cartItem.getProduct();
+    private LineItem toLineItem(OrderItem orderItem) {
+        String name = orderItem.getProductName();
+        long quantity = orderItem.getQuantity().longValue();
 
-        String name = product.getName();
-        long quantity = cartItem.getQuantity().longValue();
-        long unitAmount = product.getPrice().movePointRight(2).longValueExact();
+        long unitAmount = orderItem.getUnitPrice()
+            .movePointRight(2)
+            .longValueExact();
 
         var productData = ProductData.builder()
             .setName(name)
