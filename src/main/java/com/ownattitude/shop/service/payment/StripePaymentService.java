@@ -5,8 +5,7 @@ import com.ownattitude.shop.entity.CartItem;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.exceptions.CartException;
-import com.ownattitude.shop.exceptions.ResourceNotFoundException;
-import com.ownattitude.shop.repository.CartRepository;
+import com.ownattitude.shop.service.cart.CartService;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
 import com.stripe.net.RequestOptions;
@@ -29,7 +28,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StripePaymentService implements IPaymentService {
     private final StripeClient stripeClient;
-    private final CartRepository cartRepository;
+    private final CartService cartService;
 
     @Value("${stripe.success-url}")
     private String successUrl;
@@ -42,7 +41,7 @@ public class StripePaymentService implements IPaymentService {
     public String startCheckout(UUID userId, UUID idempotencyKey) {
         log.info("Payment process started");
 
-        Cart cart = getCart(userId);
+        Cart cart = cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE);
         validateCart(cart, userId);
 
         BigDecimal cartPrice = getCartPrice(cart);
@@ -74,22 +73,6 @@ public class StripePaymentService implements IPaymentService {
                 exception
             );
         }
-    }
-
-    private Cart getCart(UUID userId) throws ResourceNotFoundException {
-        return cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE)
-            .orElseThrow(() -> {
-                log.debug(
-                    "Failed to find active cart for checkout for user={}",
-                    userId
-                );
-
-                return new ResourceNotFoundException(
-                    "Active cart not found",
-                    "cart",
-                    userId.toString()
-                );
-            });
     }
 
     private void validateCart(Cart cart, UUID userId) {

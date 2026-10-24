@@ -41,6 +41,23 @@ public class CartService implements ICartService {
             .toList();
     }
 
+    @Override
+    public Cart getByUserIdAndStatus(UUID userId, CartStatus cartStatus) {
+        return cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE)
+            .orElseThrow(() -> {
+                log.debug(
+                    "Failed to find active cart for checkout for user={}",
+                    userId
+                );
+
+                return new ResourceNotFoundException(
+                    "Active cart not found",
+                    "cart",
+                    userId.toString()
+                );
+            });
+    }
+
     private CartDto toCartDto(Cart cart) {
         return CartDto.builder()
             .id(cart.getId())
@@ -53,7 +70,6 @@ public class CartService implements ICartService {
             .build();
     }
 
-    @Transactional
     protected Optional<Cart> findActiveCartForUpdate(UUID userId) {
         return cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE);
     }
@@ -148,11 +164,6 @@ public class CartService implements ICartService {
             .orElseThrow(() -> notFound("Cart item not found", "cartItem", productId, userId));
 
         cart.removeItem(item);
-    }
-
-    @Override
-    public BigDecimal calculateCartPrice(UUID userId) throws ResourceNotFoundException {
-        return cartRepository.calculateActiveCartPriceByUserId(userId);
     }
 
     private ResourceNotFoundException notFound(String message, String resource, UUID resourceId, UUID contextId) {
