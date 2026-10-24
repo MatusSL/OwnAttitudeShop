@@ -12,6 +12,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
 @RestControllerAdvice
@@ -85,6 +87,23 @@ public class ApiExceptionHandler {
         );
 
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<ApiResponse> handleResponseStatusException(ResponseStatusException exception) {
+        log.debug(
+            "Response Status Exception occurred status={}, message={}",
+            exception.getStatusCode(),
+            exception.getReason()
+        );
+
+        return ResponseEntity.status(exception.getStatusCode())
+            .body(new ApiResponse(null, exception.getReason()));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ApiResponse> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        return response(HttpStatus.BAD_REQUEST, "Invalid value for parameter: " + exception.getName());
     }
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {
