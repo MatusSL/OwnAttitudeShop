@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -30,14 +31,22 @@ import java.util.stream.Collectors;
 public class OrderService implements IOrderService {
     private final OrderRepository orderRepository;
 
-    @Override
-    @Transactional
-    public Order createPendingCartOrder(Cart cart) {
-        Order order = createOrder(cart);
-        assignOrderItems(cart, order);
 
-        return orderRepository.save(order);
+    @Transactional
+    public Order findOrCreateOrder(Cart cart, UUID idempotencyKey) {
+        UUID userId = cart.getUser().getId();
+        Optional<Order> optionalOrder = findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+
+        return optionalOrder.orElseGet(() -> createPendingCartOrder(cart, idempotencyKey));
     }
+
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Order> findByUserIdAndIdempotencyKey(UUID userId, UUID idempotencyKey) {
+        return orderRepository.findByUser_IdAndIdempotencyKey(userId, idempotencyKey);
+    }
+
 
     @Override
     @Transactional
@@ -80,6 +89,13 @@ public class OrderService implements IOrderService {
     }
 
 
+    private Order createPendingCartOrder(Cart cart, UUID idempotencyKey) {
+        Order order = createOrder(cart, idempotencyKey);
+        assignOrderItems(cart, order);
+        return orderRepository.save(order);
+    }
+
+    
     @NonNull
     private Page<OrderDto> getSortedOrderDtoPage(Pageable pageable, Page<UUID> uuidPage) {
         if (uuidPage.isEmpty()) {
@@ -111,7 +127,7 @@ public class OrderService implements IOrderService {
             });
     }
 
-    private Order createOrder(Cart cart) {
+    private Order createOrder(Cart cart, UUID idempotencyKey) {
         return Order.builder()
             .user(cart.getUser())
             .total(
@@ -121,6 +137,7 @@ public class OrderService implements IOrderService {
                     .reduce(BigDecimal::add)
                     .orElse(BigDecimal.ZERO)
             )
+            .idempotencyKey(idempotencyKey)
             .currency("eur")
             .build();
     }

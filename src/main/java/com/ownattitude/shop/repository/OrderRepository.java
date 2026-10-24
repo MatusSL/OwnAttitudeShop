@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
@@ -31,4 +32,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     @EntityGraph(attributePaths = {"user", "items", "items.product"})
     List<Order> findAllByIdIn(Collection<UUID> ids);
+
+    @EntityGraph(attributePaths = "items")
+    Optional<Order> findByUser_IdAndIdempotencyKey(UUID userId, UUID idempotencyKey);
 }

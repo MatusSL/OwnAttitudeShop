@@ -16,10 +16,13 @@ import com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData.ProductD
 import com.stripe.param.checkout.SessionCreateParams.Mode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,14 +45,13 @@ public class StripePaymentService implements IPaymentService {
     public String startCheckout(UUID userId, UUID idempotencyKey) {
         log.info("Payment process started");
 
-        Cart cart = cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE);
-        validateCart(cart, userId);
-
-        Order order = orderService.createPendingCartOrder(cart);
+        Order order = getOrCreateOrder(userId, idempotencyKey);
         List<LineItem> lineItems = getLineItems(order);
 
+        UUID orderId = order.getId();
+
         var params = SessionCreateParams.builder()
-            .setClientReferenceId(order.getId().toString())
+            .setClientReferenceId(orderId.toString())
             .setMode(Mode.PAYMENT)
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)
@@ -57,7 +59,7 @@ public class StripePaymentService implements IPaymentService {
             .build();
 
         var options = RequestOptions.builder()
-            .setIdempotencyKey(idempotencyKey.toString())
+            .setIdempotencyKey("checkout: " + orderId)
             .build();
 
         try {
@@ -66,15 +68,52 @@ public class StripePaymentService implements IPaymentService {
                 .sessions()
                 .create(params, options);
 
-            orderService.attachPaymentSessionId(order.getId(), session.getId());
+            orderService.attachPaymentSessionId(orderId, session.getId());
             return session.getUrl();
 
-        } catch (StripeException | ResourceNotFoundException exception) {
+        } catch (StripeException | ResourceNotFoundException | DataIntegrityViolationException exception) {
             throw new IllegalStateException(
                 "Failed to create Stripe checkout session",
                 exception
             );
         }
+    }
+
+    private Order getOrCreateOrder(UUID userId, UUID idempotencyKey) {
+        var existing = orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        Cart cart = cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE);
+        validateCart(cart, userId);
+
+        try {
+            return orderService.findOrCreateOrder(cart, idempotencyKey);
+        } catch (DataIntegrityViolationException exception) {
+            if (!isOrderIdempotencyConflict(exception)) {
+                throw exception;
+            }
+
+            return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
+                .orElseThrow(() -> exception);
+        }
+    }
+
+    private boolean isOrderIdempotencyConflict(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation) {
+                String constraintName = violation.getConstraintName();
+                return "uk_orders_user_id_idempotency_key".equals(constraintName);
+            }
+
+            cause = cause.getCause();
+        }
+
+        return false;
     }
 
     private void validateCart(Cart cart, UUID userId) {
@@ -135,9 +174,10 @@ public class StripePaymentService implements IPaymentService {
 
     private List<LineItem> getLineItems(Order order) {
         String currency = order.getCurrency();
-        
+
         return order.getItems()
             .stream()
+            .sorted(Comparator.comparing(OrderItem::getId))
             .map(item -> toLineItem(item, currency))
             .toList();
     }
