@@ -1,0 +1,133 @@
+package com.ownattitude.shop.service.order;
+
+import com.ownattitude.shop.dto.OrderDto;
+import com.ownattitude.shop.dto.OrderItemDto;
+import com.ownattitude.shop.entity.Cart;
+import com.ownattitude.shop.entity.CartItem;
+import com.ownattitude.shop.entity.Order;
+import com.ownattitude.shop.entity.OrderItem;
+import com.ownattitude.shop.repository.OrderRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class OrderService implements IOrderService {
+    private final OrderRepository orderRepository;
+
+    @Override
+    @Transactional
+    public Order createPendingCartOrder(Cart cart) {
+        Order order = createOrder(cart);
+        assignOrderItems(cart, order);
+        return orderRepository.save(order);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<OrderDto> getAllOrders(Pageable pageable) {
+        Page<UUID> idPage = orderRepository.findAllOrderIds(pageable);
+
+        return getSortedOrderDtoPage(pageable, idPage);
+    }
+
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<OrderDto> getAllByUserId(UUID userId, Pageable pageable) {
+        Page<UUID> idPage = orderRepository.findPaidOrderIdsByUserId(userId, pageable);
+
+        return getSortedOrderDtoPage(pageable, idPage);
+    }
+
+
+    @NonNull
+    private Page<OrderDto> getSortedOrderDtoPage(Pageable pageable, Page<UUID> uuidPage) {
+        if (uuidPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, uuidPage.getTotalElements());
+        }
+
+        List<Order> orderPage = orderRepository.findAllByIdIn(uuidPage.getContent());
+
+        Map<UUID, Order> ordersById = orderPage.stream()
+            .collect(Collectors.toMap(Order::getId, Function.identity()));
+
+        return uuidPage.map(id -> toDto(ordersById.get(id)));
+    }
+
+
+    private static void assignOrderItems(Cart cart, Order order) {
+        cart.getItems()
+            .forEach(item -> {
+                var product = item.getProduct();
+
+                order.addItem(
+                    OrderItem.builder()
+                        .product(product)
+                        .productName(product.getName())
+                        .unitPrice(product.getPrice())
+                        .quantity(item.getQuantity())
+                        .build()
+                );
+            });
+    }
+
+    private Order createOrder(Cart cart) {
+        return Order.builder()
+            .user(cart.getUser())
+            .total(
+                cart.getItems()
+                    .stream()
+                    .map(this::getCartItemValue)
+                    .reduce(BigDecimal::add)
+                    .orElse(BigDecimal.ZERO)
+            )
+            .currency("eur")
+            .build();
+    }
+
+    private @NonNull BigDecimal getCartItemValue(CartItem item) {
+        return item.getProduct().getPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+    }
+
+    private OrderItemDto toDto(OrderItem item) {
+        return OrderItemDto.builder()
+            .id(item.getId())
+            .productId(item.getProduct().getId())
+            .productName(item.getProductName())
+            .unitPrice(item.getUnitPrice())
+            .quantity(item.getQuantity())
+            .build();
+    }
+
+    private OrderDto toDto(Order order) {
+        return OrderDto.builder()
+            .id(order.getId())
+            .userDisplayName(order.getUser().getDisplayName())
+            .items(
+                order.getItems()
+                    .stream()
+                    .map(this::toDto)
+                    .toList()
+            )
+            .status(order.getStatus())
+            .total(order.getTotal())
+            .currency(order.getCurrency())
+            .build();
+    }
+
+}
