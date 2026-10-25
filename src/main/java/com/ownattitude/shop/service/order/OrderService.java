@@ -6,6 +6,7 @@ import com.ownattitude.shop.entity.Cart;
 import com.ownattitude.shop.entity.CartItem;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.OrderItem;
+import com.ownattitude.shop.enums.OrderStatus;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
@@ -83,7 +84,7 @@ public class OrderService implements IOrderService {
     @Override
     @Transactional(readOnly = true)
     public Page<OrderDto> getAllByUserId(UUID userId, Pageable pageable) {
-        Page<UUID> idPage = orderRepository.findPaidOrderIdsByUserId(userId, pageable);
+        Page<UUID> idPage = orderRepository.findOrderIdsByUserIdAndStatus(userId, OrderStatus.PAID, pageable);
 
         return getSortedOrderDtoPage(pageable, idPage);
     }
@@ -95,7 +96,7 @@ public class OrderService implements IOrderService {
         return orderRepository.save(order);
     }
 
-    
+
     @NonNull
     private Page<OrderDto> getSortedOrderDtoPage(Pageable pageable, Page<UUID> uuidPage) {
         if (uuidPage.isEmpty()) {

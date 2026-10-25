@@ -1,6 +1,7 @@
 package com.ownattitude.shop.repository;
 
 import com.ownattitude.shop.entity.Order;
+import com.ownattitude.shop.enums.OrderStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -25,10 +26,14 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             SELECT order.id
             FROM Order order
             WHERE order.user.id = :user_id
-                    AND order.status = com.ownattitude.shop.enums.OrderStatus.PAID
+                    AND order.status = :status
             ORDER BY order.createdAt DESC, order.id DESC
         """)
-    Page<UUID> findPaidOrderIdsByUserId(@Param("user_id") UUID userId, Pageable pageable);
+    Page<UUID> findOrderIdsByUserIdAndStatus(
+        @Param("user_id") UUID userId,
+        @Param("status") OrderStatus status,
+        Pageable pageable
+    );
 
     @EntityGraph(attributePaths = {"user", "items", "items.product"})
     List<Order> findAllByIdIn(Collection<UUID> ids);

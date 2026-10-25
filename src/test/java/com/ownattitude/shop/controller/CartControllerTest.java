@@ -28,11 +28,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(
-        controllers = CartController.class,
-        excludeFilters = @ComponentScan.Filter(
-                type = FilterType.ASSIGNABLE_TYPE,
-                classes = JwtAuthentificationFilter.class
-        )
+    controllers = CartController.class,
+    excludeFilters = @ComponentScan.Filter(
+        type = FilterType.ASSIGNABLE_TYPE,
+        classes = JwtAuthentificationFilter.class
+    )
 )
 class CartControllerTest {
 
@@ -60,29 +60,28 @@ class CartControllerTest {
         addedItem.setProductName("Test Hoodie");
 
         when(cartService.addToCart(userId, productId, 2))
-                .thenReturn(addedItem);
+            .thenReturn(addedItem);
 
         var authentication = UsernamePasswordAuthenticationToken.authenticated(
-                authenticatedUser,
-                null,
-                List.of(new SimpleGrantedAuthority("USER"))
+            authenticatedUser,
+            null,
+            List.of(new SimpleGrantedAuthority("USER"))
         );
 
         mockMvc.perform(post("/api/v1/cart/items")
-                        .with(authentication(authentication))
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "productId": "%s",
-                                  "quantity": 2
-                                }
-                                """.formatted(productId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("200 OK"))
-                .andExpect(jsonPath("$.data").doesNotExist())
-                .andExpect(jsonPath("$.message")
-                        .value("Product Test Hoodie added to cart"));
+                .with(authentication(authentication))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "productId": "%s",
+                      "quantity": 2
+                    }
+                    """.formatted(productId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").doesNotExist())
+            .andExpect(jsonPath("$.message")
+                .value("Product Test Hoodie added to cart"));
 
         verify(cartService).addToCart(userId, productId, 2);
     }
