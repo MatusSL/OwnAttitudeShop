@@ -10,8 +10,12 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
 @RestControllerAdvice
@@ -53,7 +57,7 @@ public class ApiExceptionHandler {
 
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ApiResponse> handleUnexpectedException(Exception exception) {
+    ResponseEntity<ApiResponse> handleUnexpected(Exception exception) {
         log.error(
             "Unexpected exception occurred while processing request, status={}",
             HttpStatus.INTERNAL_SERVER_ERROR.value(),
@@ -75,7 +79,7 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(CartException.class)
-    ResponseEntity<ApiResponse> handleCartException(CartException exception) {
+    ResponseEntity<ApiResponse> handleCart(CartException exception) {
         log.debug(
             "Cart operation failed, status={} productId={} userId={}",
             HttpStatus.BAD_REQUEST.value(),
@@ -85,6 +89,33 @@ public class ApiExceptionHandler {
         );
 
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<ApiResponse> handleResponseStatus(ResponseStatusException exception) {
+        log.debug(
+            "Response Status Exception occurred status={}, message={}",
+            exception.getStatusCode(),
+            exception.getReason()
+        );
+
+        return ResponseEntity.status(exception.getStatusCode())
+            .body(new ApiResponse(null, exception.getReason()));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ApiResponse> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        return response(HttpStatus.BAD_REQUEST, "Invalid value for parameter: " + exception.getName());
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    ResponseEntity<ApiResponse> handleMissingRequestHeader(MissingRequestHeaderException exception) {
+        return response(HttpStatus.BAD_REQUEST, "Missing request headers: " + exception.getHeaderName());
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<ApiResponse> handleMethodNotSupported(Exception exception) {
+        return response(HttpStatus.METHOD_NOT_ALLOWED, exception.getMessage());
     }
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {

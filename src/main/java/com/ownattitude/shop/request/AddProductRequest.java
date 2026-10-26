@@ -40,14 +40,14 @@ public class AddProductRequest {
     private Integer stock;
 
     public Product toProduct() {
-        Product product = new Product();
-        product.setName(name);
-        product.setPrice(price);
-        product.setSize(size);
-        product.setWeight(weight);
-        product.setDescription(description);
-        product.setCategory(category);
-        product.setStock(stock);
-        return product;
+        return Product.builder()
+            .name(name)
+            .price(price)
+            .size(size)
+            .weight(weight)
+            .stock(stock)
+            .description(description)
+            .category(category)
+            .build();
     }
 }

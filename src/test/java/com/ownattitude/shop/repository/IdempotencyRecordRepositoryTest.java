@@ -55,11 +55,12 @@ public class IdempotencyRecordRepositoryTest {
     }
 
     private User createUser() {
-        User user = new User();
-        user.setDisplayName("Repository Test User");
-        user.setEmail(UUID.randomUUID() + "@example.com");
-        user.setPasswordHash("test-password");
-        user.setRole(Role.USER);
+        User user = User.builder()
+            .displayName("Repository Test User")
+            .email(UUID.randomUUID() + "@example.com")
+            .passwordHash("test-password")
+            .role(Role.USER)
+            .build();
 
         return userRepository.saveAndFlush(user);
     }

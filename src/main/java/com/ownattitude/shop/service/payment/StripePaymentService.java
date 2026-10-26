@@ -1,12 +1,11 @@
 package com.ownattitude.shop.service.payment;
 
-import com.ownattitude.shop.entity.Cart;
-import com.ownattitude.shop.entity.CartItem;
-import com.ownattitude.shop.entity.Product;
+import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.exceptions.CartException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
-import com.ownattitude.shop.repository.CartRepository;
+import com.ownattitude.shop.service.cart.CartService;
+import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
 import com.stripe.net.RequestOptions;
@@ -17,10 +16,13 @@ import com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData.ProductD
 import com.stripe.param.checkout.SessionCreateParams.Mode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,7 +31,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StripePaymentService implements IPaymentService {
     private final StripeClient stripeClient;
-    private final CartRepository cartRepository;
+    private final CartService cartService;
+    private final OrderService orderService;
 
     @Value("${stripe.success-url}")
     private String successUrl;
@@ -42,14 +45,13 @@ public class StripePaymentService implements IPaymentService {
     public String startCheckout(UUID userId, UUID idempotencyKey) {
         log.info("Payment process started");
 
-        Cart cart = getCart(userId);
-        validateCart(cart, userId);
+        Order order = getOrCreateOrder(userId, idempotencyKey);
+        List<LineItem> lineItems = getLineItems(order);
 
-        BigDecimal cartPrice = getCartPrice(cart);
-        List<LineItem> lineItems = getLineItems(cart);
+        UUID orderId = order.getId();
 
         var params = SessionCreateParams.builder()
-            .setClientReferenceId(cart.getId().toString())
+            .setClientReferenceId(orderId.toString())
             .setMode(Mode.PAYMENT)
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)
@@ -57,7 +59,7 @@ public class StripePaymentService implements IPaymentService {
             .build();
 
         var options = RequestOptions.builder()
-            .setIdempotencyKey(idempotencyKey.toString())
+            .setIdempotencyKey("checkout: " + orderId)
             .build();
 
         try {
@@ -66,9 +68,10 @@ public class StripePaymentService implements IPaymentService {
                 .sessions()
                 .create(params, options);
 
+            orderService.attachPaymentSessionId(orderId, session.getId());
             return session.getUrl();
 
-        } catch (StripeException exception) {
+        } catch (StripeException | ResourceNotFoundException | DataIntegrityViolationException exception) {
             throw new IllegalStateException(
                 "Failed to create Stripe checkout session",
                 exception
@@ -76,23 +79,49 @@ public class StripePaymentService implements IPaymentService {
         }
     }
 
-    private Cart getCart(UUID userId) throws ResourceNotFoundException {
-        return cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE)
-            .orElseThrow(() -> {
-                log.debug(
-                    "Failed to find active cart for checkout for user={}",
-                    userId
-                );
+    private Order getOrCreateOrder(UUID userId, UUID idempotencyKey) {
+        var existing = orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
 
-                return new ResourceNotFoundException(
-                    "Active cart not found",
-                    "cart",
-                    userId.toString()
-                );
-            });
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        Cart cart = cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE);
+        validateCart(cart, userId);
+
+        try {
+            return orderService.findOrCreateOrder(cart, idempotencyKey);
+        } catch (DataIntegrityViolationException exception) {
+            if (!isOrderIdempotencyConflict(exception)) {
+                throw exception;
+            }
+
+            return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
+                .orElseThrow(() -> exception);
+        }
+    }
+
+    private boolean isOrderIdempotencyConflict(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation) {
+                String constraintName = violation.getConstraintName();
+                return "uk_orders_user_id_idempotency_key".equals(constraintName);
+            }
+
+            cause = cause.getCause();
+        }
+
+        return false;
     }
 
     private void validateCart(Cart cart, UUID userId) {
+        validateQuantityAndStock(cart, userId);
+        validatePrices(cart, userId);
+    }
+
+    private static void validateQuantityAndStock(Cart cart, UUID userId) {
         if (cart.getItems().isEmpty()) {
             log.info(
                 "Checkout rejected because cart is empty, cart={} user={}",
@@ -128,53 +157,45 @@ public class StripePaymentService implements IPaymentService {
         }
     }
 
-    private BigDecimal getCartPrice(Cart cart) throws IllegalStateException {
-        BigDecimal total = BigDecimal.ZERO;
-
+    private void validatePrices(Cart cart, UUID userId) throws CartException {
         for (CartItem item : cart.getItems()) {
-            BigDecimal price = item.getProduct().getPrice();
+            Product product = item.getProduct();
+            BigDecimal price = product.getPrice();
 
             if (price.signum() <= 0) {
-                throw new IllegalStateException(
-                    "Product price must be greater than zero, product="
-                        + item.getProduct().getId()
+                throw new CartException(
+                    "Product price must be greater than zero",
+                    userId.toString(), product.getId().toString()
                 );
             }
 
-            total = total.add(
-                price.multiply(BigDecimal.valueOf(item.getQuantity()))
-            );
         }
-
-        if (total.signum() <= 0) {
-            throw new IllegalStateException(
-                "Cart total must be greater than zero, cart=" + cart.getId()
-            );
-        }
-
-        return total;
     }
 
-    private List<LineItem> getLineItems(Cart cart) {
-        return cart.getItems()
+    private List<LineItem> getLineItems(Order order) {
+        String currency = order.getCurrency();
+
+        return order.getItems()
             .stream()
-            .map(this::toLineItem)
+            .sorted(Comparator.comparing(OrderItem::getId))
+            .map(item -> toLineItem(item, currency))
             .toList();
     }
 
-    private LineItem toLineItem(CartItem cartItem) {
-        Product product = cartItem.getProduct();
+    private LineItem toLineItem(OrderItem orderItem, String currency) {
+        String name = orderItem.getProductName();
+        long quantity = orderItem.getQuantity().longValue();
 
-        String name = product.getName();
-        long quantity = cartItem.getQuantity().longValue();
-        long unitAmount = product.getPrice().movePointRight(2).longValueExact();
+        long unitAmount = orderItem.getUnitPrice()
+            .movePointRight(2)
+            .longValueExact();
 
         var productData = ProductData.builder()
             .setName(name)
             .build();
 
         var priceData = PriceData.builder()
-            .setCurrency("eur")
+            .setCurrency(currency)
             .setUnitAmount(unitAmount)
             .setProductData(productData)
             .build();

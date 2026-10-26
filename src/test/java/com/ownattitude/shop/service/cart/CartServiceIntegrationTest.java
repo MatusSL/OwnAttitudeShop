@@ -50,29 +50,33 @@ public class CartServiceIntegrationTest {
 
     @Test
     void deletesCartItemWhenRemovedFromCart() {
-        User user = new User();
-        user.setDisplayName("Cart Test User");
-        user.setEmail(UUID.randomUUID() + "@example.com");
-        user.setPasswordHash("test-password");
-        user.setRole(Role.USER);
+        User user = User.builder()
+            .displayName("Cart Test User")
+            .email(UUID.randomUUID() + "@example.com")
+            .passwordHash("test-password")
+            .role(Role.USER)
+            .build();
         userRepository.saveAndFlush(user);
 
-        Product product = new Product();
-        product.setName("Integration Test Product");
-        product.setPrice(new BigDecimal("25.00"));
-        product.setSize(ProductSize.MEDIUM);
-        product.setWeight(new BigDecimal("0.30"));
-        product.setStock(10);
-        product.setDescription("Product used by the cart integration test");
-        product.setCategory(ProductCategory.TSHIRT);
+        Product product = Product.builder()
+            .name("Integration Test Product")
+            .price(new BigDecimal("25.00"))
+            .size(ProductSize.MEDIUM)
+            .weight(new BigDecimal("0.30"))
+            .stock(10)
+            .description("Product used by the cart integration test")
+            .category(ProductCategory.TSHIRT)
+            .build();
         productRepository.saveAndFlush(product);
 
-        Cart cart = new Cart();
-        cart.setUser(user);
+        Cart cart = Cart.builder()
+            .user(user)
+            .build();
 
-        CartItem item = new CartItem();
-        item.setProduct(product);
-        item.setQuantity(2);
+        CartItem item = CartItem.builder()
+            .product(product)
+            .quantity(2)
+            .build();
 
         cart.addItem(item);
         cartRepository.saveAndFlush(cart);
@@ -89,29 +93,33 @@ public class CartServiceIntegrationTest {
 
     @Test
     void loadsCartItemsAndProductsWithEntityGraph() {
-        User user = new User();
-        user.setDisplayName("Entity Graph Test User");
-        user.setEmail(UUID.randomUUID() + "@example.com");
-        user.setPasswordHash("test-password");
-        user.setRole(Role.USER);
+        User user = User.builder()
+            .displayName("Entity Graph Test User")
+            .email(UUID.randomUUID() + "@example.com")
+            .passwordHash("test-password")
+            .role(Role.USER)
+            .build();
         userRepository.saveAndFlush(user);
 
-        Product product = new Product();
-        product.setName("Entity Graph Test Product");
-        product.setPrice(new BigDecimal("30.00"));
-        product.setSize(ProductSize.LARGE);
-        product.setWeight(new BigDecimal("0.40"));
-        product.setStock(8);
-        product.setDescription("Product used to verify the cart entity graph");
-        product.setCategory(ProductCategory.HOODIE);
+        Product product = Product.builder()
+            .name("Entity Graph Test Product")
+            .price(new BigDecimal("30.00"))
+            .size(ProductSize.LARGE)
+            .weight(new BigDecimal("0.40"))
+            .stock(8)
+            .description("Product used to verify the cart entity graph")
+            .category(ProductCategory.HOODIE)
+            .build();
         productRepository.saveAndFlush(product);
 
-        Cart cart = new Cart();
-        cart.setUser(user);
+        Cart cart = Cart.builder()
+            .user(user)
+            .build();
 
-        CartItem item = new CartItem();
-        item.setProduct(product);
-        item.setQuantity(2);
+        CartItem item = CartItem.builder()
+            .product(product)
+            .quantity(2)
+            .build();
         cart.addItem(item);
         cartRepository.saveAndFlush(cart);
 
@@ -136,21 +144,23 @@ public class CartServiceIntegrationTest {
 
     @Test
     void addingItemToCartCreatesCart() {
-        User user = new User();
-        user.setDisplayName("TEST-Name");
-        user.setPasswordHash("TEST-Password");
-        user.setEmail(UUID.randomUUID() + "@gmail.com");
-        user.setRole(Role.USER);
+        User user = User.builder()
+            .displayName("TEST-Name")
+            .passwordHash("TEST-Password")
+            .email(UUID.randomUUID() + "@gmail.com")
+            .role(Role.USER)
+            .build();
         userRepository.saveAndFlush(user);
 
-        Product product = new Product();
-        product.setName("TEST-Product");
-        product.setStock(5);
-        product.setPrice(new BigDecimal("10.99"));
-        product.setDescription("TEST-Product-Description");
-        product.setCategory(ProductCategory.ACCESSORY);
-        product.setSize(ProductSize.MEDIUM);
-        product.setWeight(new BigDecimal("300"));
+        Product product = Product.builder()
+            .name("TEST-Product")
+            .stock(5)
+            .price(new BigDecimal("10.99"))
+            .description("TEST-Product-Description")
+            .category(ProductCategory.ACCESSORY)
+            .size(ProductSize.MEDIUM)
+            .weight(new BigDecimal("300"))
+            .build();
         productRepository.saveAndFlush(product);
 
         UUID userId = user.getId();
@@ -183,21 +193,23 @@ public class CartServiceIntegrationTest {
 
     @Test
     void addingSameProductIncreasesQuantity() {
-        User user = new User();
-        user.setDisplayName("TEST-Name");
-        user.setPasswordHash("TEST-Password");
-        user.setEmail(UUID.randomUUID() + "@gmail.com");
-        user.setRole(Role.USER);
+        User user = User.builder()
+            .displayName("TEST-Name")
+            .passwordHash("TEST-Password")
+            .email(UUID.randomUUID() + "@gmail.com")
+            .role(Role.USER)
+            .build();
         userRepository.saveAndFlush(user);
 
-        Product product = new Product();
-        product.setName("TEST-Product");
-        product.setStock(5);
-        product.setPrice(new BigDecimal("10.99"));
-        product.setDescription("TEST-Product-Description");
-        product.setCategory(ProductCategory.ACCESSORY);
-        product.setSize(ProductSize.MEDIUM);
-        product.setWeight(new BigDecimal("300"));
+        Product product = Product.builder()
+            .name("TEST-Product")
+            .stock(5)
+            .price(new BigDecimal("10.99"))
+            .description("TEST-Product-Description")
+            .category(ProductCategory.ACCESSORY)
+            .size(ProductSize.MEDIUM)
+            .weight(new BigDecimal("300"))
+            .build();
         productRepository.saveAndFlush(product);
 
         UUID userId = user.getId();

@@ -3,9 +3,7 @@ package com.ownattitude.shop.entity;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductSize;
 import jakarta.persistence.*;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -16,17 +14,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+@Entity
 @Getter
 @Setter
-@NoArgsConstructor
-@Entity
+@Builder
 @Table(name = "products")
+@NoArgsConstructor
+@AllArgsConstructor
 public class Product {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Builder.Default
     @OneToMany(
         mappedBy = "product",
         cascade = CascadeType.ALL,

@@ -85,11 +85,11 @@ public class AuthenticationService implements IAuthenticationService {
     }
 
     private @NonNull User createUser(SignUpRequest signUpRequest) {
-        User user = new User();
-        user.setDisplayName(signUpRequest.getName());
-        user.setPasswordHash(passwordEncoder.encode(signUpRequest.getPassword()));
-        user.setEmail(signUpRequest.getEmail());
-        user.setRole(Role.USER);
-        return user;
+        return User.builder()
+            .displayName(signUpRequest.getName())
+            .passwordHash(passwordEncoder.encode(signUpRequest.getPassword()))
+            .email(signUpRequest.getEmail())
+            .role(Role.USER)
+            .build();
     }
 }

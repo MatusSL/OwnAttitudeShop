@@ -18,7 +18,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,27 +40,43 @@ public class CartService implements ICartService {
             .toList();
     }
 
+    @Override
+    public Cart getByUserIdAndStatus(UUID userId, CartStatus cartStatus) {
+        return cartRepository.findByUserIdAndStatus(userId, cartStatus)
+            .orElseThrow(() -> {
+                log.debug(
+                    "Failed to find active cart for checkout for user={}",
+                    userId
+                );
+
+                return new ResourceNotFoundException(
+                    "Active cart not found",
+                    "cart",
+                    userId.toString()
+                );
+            });
+    }
+
     private CartDto toCartDto(Cart cart) {
-        CartDto dto = new CartDto();
-        dto.setId(cart.getId());
-        dto.setItems(
-            cart.getItems()
+        return CartDto.builder()
+            .id(cart.getId())
+            .items(cart.getItems()
                 .stream()
                 .map(this::toCartItemDto)
                 .toList()
-        );
-        dto.setStatus(cart.getStatus());
-        return dto;
+            )
+            .status(cart.getStatus())
+            .build();
     }
 
-    @Transactional
     protected Optional<Cart> findActiveCartForUpdate(UUID userId) {
         return cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE);
     }
 
     private Cart createCart(User user) {
-        Cart cart = new Cart();
-        cart.setUser(user);
+        Cart cart = Cart.builder()
+            .user(user)
+            .build();
         cartRepository.save(cart);
         return cart;
     }
@@ -128,10 +143,10 @@ public class CartService implements ICartService {
             return toCartItemDto(presentCartItem);
         }
 
-        CartItem item = new CartItem();
-
-        item.setProduct(product);
-        item.setQuantity(quantity);
+        CartItem item = CartItem.builder()
+            .product(product)
+            .quantity(quantity)
+            .build();
 
         cart.addItem(item);
         cartItemRepository.save(item);
@@ -148,11 +163,6 @@ public class CartService implements ICartService {
             .orElseThrow(() -> notFound("Cart item not found", "cartItem", productId, userId));
 
         cart.removeItem(item);
-    }
-
-    @Override
-    public BigDecimal calculateCartPrice(UUID userId) throws ResourceNotFoundException {
-        return cartRepository.calculateActiveCartPriceByUserId(userId);
     }
 
     private ResourceNotFoundException notFound(String message, String resource, UUID resourceId, UUID contextId) {

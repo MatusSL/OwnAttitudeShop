@@ -14,7 +14,7 @@ public class IdempotencyService implements IIdempotencyService {
     private final IdempotencyRecordRepository idempotencyRecordRepository;
 
     @Override
-    public boolean claimIdempotencyKey(UUID key, UUID userId) {
+    public boolean claimIdempotencyKey(UUID userId, UUID key) {
         boolean claimed = idempotencyRecordRepository.claim(userId, key) == 1;
 
         if (!claimed) {

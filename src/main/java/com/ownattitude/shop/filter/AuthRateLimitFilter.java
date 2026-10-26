@@ -1,8 +1,8 @@
 package com.ownattitude.shop.filter;
 
 import com.ownattitude.shop.config.RateLimitConfig;
+import com.ownattitude.shop.model.RateLimitResult;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
-import com.ownattitude.shop.service.ratelimit.RateLimitResult;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -60,7 +60,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     private RateLimitConfig resolvePolicy(HttpServletRequest request) {
-        if (!"POST" .equals(request.getMethod())) {
+        if (!"POST".equals(request.getMethod())) {
             return null;
         }
 
