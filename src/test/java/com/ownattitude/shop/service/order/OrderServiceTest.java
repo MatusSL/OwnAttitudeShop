@@ -5,6 +5,7 @@ import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.OrderStatus;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.OrderRepository;
+import com.ownattitude.shop.service.stripeevent.StripeEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +28,9 @@ import static org.mockito.Mockito.*;
 class OrderServiceTest {
     @Mock
     private OrderRepository repository;
+    @Mock
+    private StripeEventService stripeEventService;
+
     private OrderService service;
     private final UUID userId = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
@@ -34,7 +38,7 @@ class OrderServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new OrderService(repository);
+        service = new OrderService(repository, stripeEventService);
         user = User.builder().id(userId).displayName("Customer").build();
     }
 

@@ -1,5 +1,6 @@
 package com.ownattitude.shop.controller;
 
+import com.google.gson.JsonParseException;
 import com.ownattitude.shop.exceptions.CartException;
 import com.ownattitude.shop.exceptions.ImageStorageException;
 import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
@@ -7,6 +8,7 @@ import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.response.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -114,9 +116,15 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    ResponseEntity<ApiResponse> handleMethodNotSupported(Exception exception) {
+    ResponseEntity<ApiResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
         return response(HttpStatus.METHOD_NOT_ALLOWED, exception.getMessage());
     }
+
+    @ExceptionHandler(JsonParseException.class)
+    ResponseEntity<ApiResponse> handleJsonSyntax(JsonParseException exception) {
+        return response(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(new ApiResponse(null, message));

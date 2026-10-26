@@ -9,7 +9,6 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -17,19 +16,14 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "processed_requests")
-public class IdempotencyRecord {
+@Table(name = "processed_stripe_events")
+public class ProcessedStripeEvent {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
-
-    @ManyToOne
-    @JoinColumn(name = "user_id")
-    private User user;
-
-    private UUID idempotencyKey;
+    @Column(name = "event_id", nullable = false, length = 255)
+    private String eventId;
 
     @CreationTimestamp
-    private Instant createdAt;
+    @Column(name = "processed_at", nullable = false, updatable = false)
+    private Instant processedAt;
 }

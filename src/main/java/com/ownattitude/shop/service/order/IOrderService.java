@@ -3,6 +3,7 @@ package com.ownattitude.shop.service.order;
 import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.Cart;
 import com.ownattitude.shop.entity.Order;
+import com.ownattitude.shop.model.StripeWebhookData;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -12,9 +13,13 @@ import java.util.UUID;
 public interface IOrderService {
     Order findOrCreateOrder(Cart cart, UUID idempotencyKey);
 
+    void applyPaidCheckout(StripeWebhookData data);
+
     Optional<Order> findByUserIdAndIdempotencyKey(UUID userId, UUID idempotencyKey);
 
     void attachPaymentSessionId(UUID orderId, String paymentSessionId);
+
+    Order getOrderById(UUID orderId);
 
     Page<OrderDto> getAllOrders(Pageable pageable);
 

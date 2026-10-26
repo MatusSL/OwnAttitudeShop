@@ -54,6 +54,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/**")
                 .permitAll()
 
+                // ----- /webhooks/ -----
+                .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe")
+                .permitAll()
+
                 .anyRequest().authenticated()
             )
             .sessionManagement(session ->

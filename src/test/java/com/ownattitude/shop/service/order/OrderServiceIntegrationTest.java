@@ -3,11 +3,16 @@ package com.ownattitude.shop.service.order;
 import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.*;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.repository.UserRepository;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.payment.StripePaymentService;
+import com.ownattitude.shop.service.stripeevent.StripeEventService;
+import com.ownattitude.shop.service.webhook.StripeWebhookService;
+import com.ownattitude.shop.support.SignedStripeEvent;
 import com.stripe.StripeClient;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
@@ -17,6 +22,8 @@ import org.hibernate.Hibernate;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -51,7 +58,7 @@ import static org.mockito.Mockito.*;
  * Real PostgreSQL, real Flyway migrations, real Spring transaction proxies. Never calls Stripe.
  */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
-@Import(OrderService.class)
+@Import({OrderService.class, StripeEventService.class})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -74,12 +81,81 @@ class OrderServiceIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
+    @SuppressWarnings("SqlWithoutWhere")
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM processed_stripe_events");
         jdbc.update("DELETE FROM order_items");
         jdbc.update("DELETE FROM orders");
         jdbc.update("DELETE FROM products");
         jdbc.update("DELETE FROM users");
+    }
+
+    @Test
+    void signedPaidWebhookActuallyPaysTheSavedOrder() {
+        Order order = service.findOrCreateOrder(cart(user(), "24.90", 2), UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
+        var webhook = new StripeWebhookService(service);
+        ReflectionTestUtils.setField(webhook, "stripeSecret", SignedStripeEvent.SECRET);
+        String payload = SignedStripeEvent.checkout("evt_test_full_payment", "checkout.session.completed",
+            order.getId().toString(), 4980, "paid").toString();
+
+        webhook.handleWebhook(payload, SignedStripeEvent.signature(payload));
+
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_events WHERE event_id=?",
+            Long.class, "evt_test_full_payment")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amount", "session", "currency"})
+    void rejectedPaymentMustNotPermanentlyConsumeEvent(String mismatch) {
+        Order order = service.findOrCreateOrder(cart(user(), "10.00", 1), UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
+        var data = StripeWebhookData.builder().eventId("evt_test_mismatch_" + mismatch)
+            .clientReferenceId(order.getId().toString()).sessionId("cs_test_webhook")
+            .amount(new BigDecimal("10.00")).currency("eur").build();
+        switch (mismatch) {
+            case "amount" -> data.setAmount(new BigDecimal("9.99"));
+            case "session" -> data.setSessionId("cs_test_unrelated");
+            case "currency" -> data.setCurrency("usd");
+        }
+        // Response/error policy is covered separately; this assertion checks durable database state.
+        try {
+            service.applyPaidCheckout(data);
+        } catch (RuntimeException expectedRejection) {
+            // A rejection must roll back, rather than commit the claim as successfully processed.
+        }
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_events WHERE event_id=?",
+            Long.class, data.getEventId())).isZero();
+    }
+
+    @Test
+    void webhookArrivingBeforeSessionAttachmentCanSucceedOnRedelivery() {
+        Order order = service.findOrCreateOrder(cart(user(), "10.00", 1), UUID.randomUUID());
+        var data = StripeWebhookData.builder().eventId("evt_test_early_delivery")
+            .clientReferenceId(order.getId().toString()).sessionId("cs_test_webhook")
+            .amount(new BigDecimal("10.00")).currency("eur").build();
+        try {
+            service.applyPaidCheckout(data);
+        } catch (RuntimeException expectedRejection) {
+            // The first delivery cannot yet match a persisted session; it must remain retryable.
+        }
+        service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
+        service.applyPaidCheckout(data);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void missingOrderRollsBackStripeEventClaim() {
+        var data = StripeWebhookData.builder().eventId("evt_test_missing_order")
+            .clientReferenceId(UUID.randomUUID().toString()).build();
+        assertThatThrownBy(() -> service.applyPaidCheckout(data))
+            .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM processed_stripe_events WHERE event_id=?", Long.class, data.getEventId()))
+            .isZero();
     }
 
     @Test
@@ -195,6 +271,7 @@ class OrderServiceIntegrationTest {
             status(saved, OrderStatus.PAID);
             ids.add(saved.getId());
         }
+        //noinspection SqlWithoutWhere
         jdbc.update("UPDATE orders SET created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00'");
         // PostgreSQL UUID order is unsigned byte order, unlike UUID.compareTo for negative high bits.
         ids.sort(Comparator.comparing(UUID::toString).reversed());

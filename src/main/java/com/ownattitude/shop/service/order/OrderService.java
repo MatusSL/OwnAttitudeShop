@@ -8,7 +8,9 @@ import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.OrderItem;
 import com.ownattitude.shop.enums.OrderStatus;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
+import com.ownattitude.shop.service.stripeevent.StripeEventService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -31,6 +33,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OrderService implements IOrderService {
     private final OrderRepository orderRepository;
+    private final StripeEventService stripeEventService;
 
 
     @Transactional
@@ -39,6 +42,39 @@ public class OrderService implements IOrderService {
         Optional<Order> optionalOrder = findByUserIdAndIdempotencyKey(userId, idempotencyKey);
 
         return optionalOrder.orElseGet(() -> createPendingCartOrder(cart, idempotencyKey));
+    }
+
+    @Override
+    @Transactional
+    public void applyPaidCheckout(StripeWebhookData data) throws ResourceNotFoundException {
+        log.info("applyPaidCheckout started for data={}", data);
+
+        UUID orderId = UUID.fromString(data.getClientReferenceId());
+        String eventId = data.getEventId();
+        boolean claimed = stripeEventService.claimEvent(eventId);
+
+        if (!claimed) {
+            log.debug("Skipping duplicated webhook={}", data);
+            return;
+        }
+
+        Order order = getOrderById(orderId);
+
+        if (!verifyOrderAgainstWebhookData(data, order)) {
+            log.debug(
+                "Failed to verify webhook data against found order, data={} order={}",
+                data, order
+            );
+
+//            stripeEventService.deleteEventByEventId(eventId);
+            throw new RuntimeException("Failed to verify order");
+        }
+
+        if (order.getStatus() != OrderStatus.PAID) {
+            order.setStatus(OrderStatus.PAID);
+            orderRepository.save(order);
+            log.info("Order successfully updated to PAID and saved to DB");
+        }
     }
 
 
@@ -52,24 +88,22 @@ public class OrderService implements IOrderService {
     @Override
     @Transactional
     public void attachPaymentSessionId(UUID orderId, String paymentSessionId) throws ResourceNotFoundException {
-        Order order = orderRepository.findById(orderId)
-            .orElseThrow(() -> {
-                    log.debug(
-                        "Failed to find order by id for payment session attachment orderId={}, paymentSessionId={}",
-                        orderId,
-                        paymentSessionId
-                    );
-
-                    return new ResourceNotFoundException(
-                        "Failed to attach payment session id",
-                        "order",
-                        orderId.toString()
-                    );
-                }
-            );
+        Order order = getOrderById(orderId);
 
         order.setPaymentSessionId(paymentSessionId);
         orderRepository.save(order);
+    }
+
+    @Override
+    public Order getOrderById(UUID orderId) throws ResourceNotFoundException {
+        return orderRepository.findById(orderId)
+            .orElseThrow(() -> {
+                log.error("Failed to find order by orderId={}", orderId);
+
+                return new ResourceNotFoundException(
+                    "Failed to find order", "order", orderId.toString()
+                );
+            });
     }
 
     @Override
@@ -94,6 +128,40 @@ public class OrderService implements IOrderService {
         Order order = createOrder(cart, idempotencyKey);
         assignOrderItems(cart, order);
         return orderRepository.save(order);
+    }
+
+    private boolean verifyOrderAgainstWebhookData(StripeWebhookData data, Order order) {
+        if (data == null || order == null) {
+            return false;
+        }
+
+        if (!verifyOrderPrice(data, order)) {
+            return false;
+        }
+
+        if (!verifyPaymentSessionId(data, order)) {
+            return false;
+        }
+
+        return verifyCurrency(data, order);
+    }
+
+    private static boolean verifyCurrency(StripeWebhookData data, Order order) {
+        String dataCurrency = data.getCurrency();
+        String orderCurrency = order.getCurrency();
+        return dataCurrency.equals(orderCurrency);
+    }
+
+    private static boolean verifyPaymentSessionId(StripeWebhookData data, Order order) {
+        String sessionId = data.getSessionId();
+        String paymentSessionId = order.getPaymentSessionId();
+        return sessionId.equals(paymentSessionId);
+    }
+
+    private static boolean verifyOrderPrice(StripeWebhookData data, Order order) {
+        BigDecimal dataAmount = data.getAmount();
+        BigDecimal orderTotal = order.getTotal();
+        return dataAmount.compareTo(orderTotal) == 0;
     }
 
 
