@@ -58,7 +58,7 @@ public class OrderService implements IOrderService {
             return;
         }
 
-        Order order = getOrderById(orderId);
+        Order order = getOrderByIdForUpdate(orderId);
 
         if (!verifyOrderAgainstWebhookData(data, order)) {
             log.debug(
@@ -66,7 +66,6 @@ public class OrderService implements IOrderService {
                 data, order
             );
 
-//            stripeEventService.deleteEventByEventId(eventId);
             throw new RuntimeException("Failed to verify order");
         }
 
@@ -75,6 +74,14 @@ public class OrderService implements IOrderService {
             orderRepository.save(order);
             log.info("Order successfully updated to PAID and saved to DB");
         }
+    }
+
+    private Order getOrderByIdForUpdate(UUID orderId) {
+        return orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                    "Failed to find order by id for update", "order", orderId.toString()
+                )
+            );
     }
 
 

@@ -2,10 +2,12 @@ package com.ownattitude.shop.repository;
 
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.enums.OrderStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -34,6 +36,14 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
         @Param("status") OrderStatus status,
         Pageable pageable
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT order
+            FROM Order order
+            WHERE order.id = :order_id
+        """)
+    Optional<Order> findByIdForUpdate(@Param("order_id") UUID orderId);
 
     @EntityGraph(attributePaths = {"user", "items", "items.product"})
     List<Order> findAllByIdIn(Collection<UUID> ids);
