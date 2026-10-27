@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -29,37 +30,39 @@ public class StripeWebhookService implements IWebhookService {
     public void handleWebhook(String payload, String signature) {
         log.info("handleWebhook started");
 
-        Event event = getEvent(payload, signature);
+        Event event = constructEvent(payload, signature);
 
-        switch (event.getType()) {
-            case "checkout.session.completed",
-                 "checkout.session.async_payment_succeeded" -> {
-                Session session = extractSession(event);
-
-                if (!session.getPaymentStatus().equals("paid")) {
-                    log.debug("Session payment status does not equal 'paid'");
-                    return;
-                }
-
-                StripeWebhookData data = getStripeWebhookData(event, session);
-                log.info("StripeWebhookData extracted from event and session");
-
-                orderService.applyPaidCheckout(data);
-            }
-
-            default -> {
-                log.debug(
-                    """
-                        EventType of the webhook was something else than: \
-                        checkout.session.completed, \
-                        checkout.session.async_payment_succeeded
-                        EventType={}
-                        Event={}
-                        """,
-                    event.getType(), event
-                );
-            }
+        if (!isPaymentSucceededEventType(event)) {
+            return;
         }
+
+        Session session = extractSession(event);
+
+        if (!session.getPaymentStatus().equals("paid")) {
+            log.debug("Session payment status does not equal 'paid'");
+            return;
+        }
+
+        StripeWebhookData data = getStripeWebhookData(event, session);
+        log.info("StripeWebhookData extracted from event and session");
+
+        orderService.applyPaidCheckout(data);
+    }
+
+    private static boolean isPaymentSucceededEventType(Event event) {
+        List<String> paymentSucceededTypes = List.of(
+            "checkout.session.completed",
+            "checkout.session.async_payment_succeeded"
+        );
+
+        String eventType = event.getType();
+
+        if (paymentSucceededTypes.contains(eventType)) {
+            return true;
+        }
+
+        log.debug("Unexpected webhook EventType={} for Event={}", event.getType(), event);
+        return false;
     }
 
     private StripeWebhookData getStripeWebhookData(Event event, Session session) {
@@ -73,7 +76,7 @@ public class StripeWebhookService implements IWebhookService {
             .build();
     }
 
-    private Event getEvent(String payload, String signature) throws ResponseStatusException {
+    private Event constructEvent(String payload, String signature) throws ResponseStatusException {
         try {
             Event event = Webhook.constructEvent(payload, signature, stripeSecret);
 
