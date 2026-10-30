@@ -9,11 +9,15 @@ import java.util.List;
 import java.util.UUID;
 
 public interface ICartService {
-    List<CartDto> getAllByUserId(UUID userId);
+    List<CartDto> getAllCartsByUserId(UUID userId);
 
-    Cart getByUserIdAndStatus(UUID userId, CartStatus cartStatus);
+    Cart getCartByUserIdAndStatus(UUID userId, CartStatus cartStatus);
 
     CartItemDto addToCart(UUID userId, UUID productId, Integer quantity);
+
+    void checkoutCart(Cart cart);
+
+    Cart freezeForCheckout(UUID cartId);
 
     void removeFromCart(UUID userId, UUID productId);
 

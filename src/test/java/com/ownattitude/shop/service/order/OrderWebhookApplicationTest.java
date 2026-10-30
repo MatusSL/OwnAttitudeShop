@@ -4,6 +4,8 @@ import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.enums.OrderStatus;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
+import com.ownattitude.shop.service.cart.CartService;
+import com.ownattitude.shop.service.product.ProductService;
 import com.ownattitude.shop.service.stripeevent.StripeEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,20 +19,29 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class OrderWebhookApplicationTest {
-    @Mock private OrderRepository repository;
-    @Mock private StripeEventService events;
+    @Mock
+    private OrderRepository repository;
+    @Mock
+    private StripeEventService events;
+
+    @Mock
+    private CartService cartService;
+    @Mock
+    private ProductService productService;
+
     private OrderService service;
     private Order order;
     private StripeWebhookData data;
 
     @BeforeEach
     void setUp() {
-        service = new OrderService(repository, events);
+        service = new OrderService(repository, cartService, productService, events);
         order = Order.builder().id(UUID.randomUUID()).paymentSessionId("cs_test_webhook")
             .total(new BigDecimal("10.00")).currency("eur").build();
         data = StripeWebhookData.builder().eventId("evt_test_application")
@@ -97,6 +108,6 @@ class OrderWebhookApplicationTest {
 
     private void foundOrder() {
         when(events.claimEvent(anyString())).thenReturn(true);
-        when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+        when(repository.findByIdForUpdate(order.getId())).thenReturn(Optional.of(order));
     }
 }

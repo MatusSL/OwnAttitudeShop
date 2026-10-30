@@ -38,7 +38,7 @@ public class OrderController {
         }
 
         Pageable pageable = PageRequest.of(page, size);
-        Page<OrderDto> orderDtoPage = orderService.getAllByUserId(user.getId(), pageable);
+        Page<OrderDto> orderDtoPage = orderService.getAllOrdersByUserId(user.getId(), pageable);
 
         OrderResponse data = getOrderResponse(orderDtoPage);
         return ResponseEntity.ok(new ApiResponse(data, "success"));

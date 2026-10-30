@@ -43,6 +43,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             FROM Order order
             WHERE order.id = :order_id
         """)
+    @EntityGraph(attributePaths = {"user", "items", "items.product"})
     Optional<Order> findByIdForUpdate(@Param("order_id") UUID orderId);
 
     @EntityGraph(attributePaths = {"user", "items", "items.product"})

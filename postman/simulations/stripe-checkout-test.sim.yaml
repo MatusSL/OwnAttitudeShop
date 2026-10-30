@@ -1,5 +1,0 @@
-simulation: stripe-checkout-test
-routing: path
-mocks:
-  - routeKey: stripe
-    path: ../mocks/stripe-checkout-test/config.yaml

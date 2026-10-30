@@ -2,6 +2,7 @@ package com.ownattitude.shop.service.product;
 
 import com.ownattitude.shop.dto.ProductDto;
 import com.ownattitude.shop.dto.ProductWithCoverDto;
+import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
@@ -23,4 +24,6 @@ public interface IProductService {
     void patchProduct(UpdateProductRequest product, UUID id);
 
     void deleteProductById(UUID id);
+
+    void decreaseProductStock(Order order);
 }

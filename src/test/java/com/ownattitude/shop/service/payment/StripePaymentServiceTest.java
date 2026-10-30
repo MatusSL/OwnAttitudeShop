@@ -27,18 +27,23 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.util.*;
+import java.util.Collections;
+import java.util.Optional;
+import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class StripePaymentServiceTest {
     @Mock(answer = org.mockito.Answers.RETURNS_DEEP_STUBS)
     private StripeClient stripeClient;
-    @Mock private CartService cartService;
-    @Mock private OrderService orderService;
+    @Mock
+    private CartService cartService;
+    @Mock
+    private OrderService orderService;
     private StripePaymentService service;
     private final UUID userId = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
@@ -197,7 +202,7 @@ class StripePaymentServiceTest {
     void missingCartPropagatesWithoutStripeCall() {
         when(orderService.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.empty());
         var failure = new ResourceNotFoundException("No active cart", "cart", userId.toString());
-        when(cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenThrow(failure);
+        when(cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenThrow(failure);
         assertThatThrownBy(() -> service.startCheckout(userId, key)).isSameAs(failure);
         verifyNoInteractions(stripeClient);
     }
@@ -277,7 +282,7 @@ class StripePaymentServiceTest {
 
     private void newCart() {
         when(orderService.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.empty());
-        when(cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenReturn(cart);
+        when(cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenReturn(cart);
     }
 
     private void validNewCart() {

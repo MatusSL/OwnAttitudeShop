@@ -10,6 +10,8 @@ import com.ownattitude.shop.enums.OrderStatus;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
+import com.ownattitude.shop.service.cart.CartService;
+import com.ownattitude.shop.service.product.ProductService;
 import com.ownattitude.shop.service.stripeevent.StripeEventService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,16 +35,11 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OrderService implements IOrderService {
     private final OrderRepository orderRepository;
+
+    private final CartService cartService;
+    private final ProductService productService;
     private final StripeEventService stripeEventService;
 
-
-    @Transactional
-    public Order findOrCreateOrder(Cart cart, UUID idempotencyKey) {
-        UUID userId = cart.getUser().getId();
-        Optional<Order> optionalOrder = findByUserIdAndIdempotencyKey(userId, idempotencyKey);
-
-        return optionalOrder.orElseGet(() -> createPendingCartOrder(cart, idempotencyKey));
-    }
 
     @Override
     @Transactional
@@ -72,9 +69,22 @@ public class OrderService implements IOrderService {
         if (order.getStatus() != OrderStatus.PAID) {
             order.setStatus(OrderStatus.PAID);
             orderRepository.save(order);
+
+            productService.decreaseProductStock(order);
+            cartService.checkoutCart(order.getCart());
             log.info("Order successfully updated to PAID and saved to DB");
         }
     }
+
+
+    @Transactional
+    public Order findOrCreateOrder(Cart cart, UUID idempotencyKey) {
+        UUID userId = cart.getUser().getId();
+        Optional<Order> optionalOrder = findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+
+        return optionalOrder.orElseGet(() -> createPendingCartOrder(cart, idempotencyKey));
+    }
+
 
     private Order getOrderByIdForUpdate(UUID orderId) {
         return orderRepository.findByIdForUpdate(orderId)
@@ -94,9 +104,11 @@ public class OrderService implements IOrderService {
 
     @Override
     @Transactional
-    public void attachPaymentSessionId(UUID orderId, String paymentSessionId) throws ResourceNotFoundException {
-        Order order = getOrderById(orderId);
-
+    public void attachPaymentSessionId(UUID orderId, String paymentSessionId) throws IllegalStateException {
+        Order order = getOrderByIdForUpdate(orderId);
+        if (order.getPaymentSessionId() != null && !order.getPaymentSessionId().equals(paymentSessionId)) {
+            throw new IllegalStateException("Order is already attached to another payment session");
+        }
         order.setPaymentSessionId(paymentSessionId);
         orderRepository.save(order);
     }
@@ -124,7 +136,7 @@ public class OrderService implements IOrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<OrderDto> getAllByUserId(UUID userId, Pageable pageable) {
+    public Page<OrderDto> getAllOrdersByUserId(UUID userId, Pageable pageable) {
         Page<UUID> idPage = orderRepository.findOrderIdsByUserIdAndStatus(userId, OrderStatus.PAID, pageable);
 
         return getSortedOrderDtoPage(pageable, idPage);
@@ -132,6 +144,7 @@ public class OrderService implements IOrderService {
 
 
     private Order createPendingCartOrder(Cart cart, UUID idempotencyKey) {
+        cart = cartService.freezeForCheckout(cart.getId());
         Order order = createOrder(cart, idempotencyKey);
         assignOrderItems(cart, order);
         return orderRepository.save(order);
@@ -206,6 +219,7 @@ public class OrderService implements IOrderService {
     private Order createOrder(Cart cart, UUID idempotencyKey) {
         return Order.builder()
             .user(cart.getUser())
+            .cart(cart)
             .total(
                 cart.getItems()
                     .stream()

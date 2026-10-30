@@ -16,6 +16,7 @@ import com.ownattitude.shop.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -33,7 +34,7 @@ public class CartService implements ICartService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<CartDto> getAllByUserId(UUID userId) {
+    public List<CartDto> getAllCartsByUserId(UUID userId) {
         return cartRepository.findAllByUserId(userId)
             .stream()
             .map(this::toCartDto)
@@ -41,7 +42,7 @@ public class CartService implements ICartService {
     }
 
     @Override
-    public Cart getByUserIdAndStatus(UUID userId, CartStatus cartStatus) {
+    public Cart getCartByUserIdAndStatus(UUID userId, CartStatus cartStatus) {
         return cartRepository.findByUserIdAndStatus(userId, cartStatus)
             .orElseThrow(() -> {
                 log.debug(
@@ -151,6 +152,30 @@ public class CartService implements ICartService {
         cart.addItem(item);
         cartItemRepository.save(item);
         return toCartItemDto(item);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Cart freezeForCheckout(UUID cartId) {
+        Cart cart = cartRepository.findByIdForUpdate(cartId)
+            .orElseThrow(() -> new ResourceNotFoundException("Cart not found", "cart", cartId.toString()));
+
+        if (cart.getStatus() != CartStatus.ACTIVE && cart.getStatus() != CartStatus.CHECKOUT_PENDING) {
+            throw new IllegalStateException("Cart is no longer available for checkout");
+        }
+
+        cart.setStatus(CartStatus.CHECKOUT_PENDING);
+        return cart;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void checkoutCart(Cart cart) {
+        if (cart == null) {
+            return; // Historical orders have no original cart reference.
+        }
+        cart.setStatus(CartStatus.CHECKED_OUT);
+        cartRepository.save(cart);
     }
 
     @Override

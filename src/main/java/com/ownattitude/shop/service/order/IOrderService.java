@@ -23,5 +23,5 @@ public interface IOrderService {
 
     Page<OrderDto> getAllOrders(Pageable pageable);
 
-    Page<OrderDto> getAllByUserId(UUID userId, Pageable pageable);
+    Page<OrderDto> getAllOrdersByUserId(UUID userId, Pageable pageable);
 }

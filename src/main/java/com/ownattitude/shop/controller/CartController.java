@@ -23,7 +23,7 @@ public class CartController {
 
     @GetMapping
     public ResponseEntity<ApiResponse> getCarts(@AuthenticationPrincipal User user) {
-        List<CartDto> carts = cartService.getAllByUserId(user.getId());
+        List<CartDto> carts = cartService.getAllCartsByUserId(user.getId());
         return ResponseEntity.ok(new ApiResponse(carts, "success"));
     }
 
@@ -36,7 +36,7 @@ public class CartController {
         Integer quantity = addToCartRequest.getQuantity();
 
         CartItemDto addedItem = cartService.addToCart(user.getId(), productId, quantity);
-        String message = "Product %s added to cart" .formatted(addedItem.getProductName());
+        String message = "Product %s added to cart".formatted(addedItem.getProductName());
         return ResponseEntity.ok(new ApiResponse(null, message));
     }
 

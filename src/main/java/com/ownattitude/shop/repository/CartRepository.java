@@ -16,6 +16,10 @@ import java.util.UUID;
 
 public interface CartRepository extends JpaRepository<Cart, UUID> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Cart c WHERE c.id = :id")
+    Optional<Cart> findByIdForUpdate(@Param("id") UUID id);
+
     @EntityGraph(attributePaths = {"items", "items.product"})
     Optional<Cart> findByUserIdAndStatus(UUID userId, CartStatus cartStatus);
 
