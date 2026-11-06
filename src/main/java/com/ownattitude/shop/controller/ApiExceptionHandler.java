@@ -1,14 +1,10 @@
 package com.ownattitude.shop.controller;
 
 import com.google.gson.JsonParseException;
-import com.ownattitude.shop.exceptions.CartException;
-import com.ownattitude.shop.exceptions.ImageStorageException;
-import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
-import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.*;
 import com.ownattitude.shop.response.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -123,6 +119,16 @@ public class ApiExceptionHandler {
     @ExceptionHandler(JsonParseException.class)
     ResponseEntity<ApiResponse> handleJsonSyntax(JsonParseException exception) {
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler(OrderVerificationException.class)
+    ResponseEntity<ApiResponse> handleOrderVerification(OrderVerificationException e) {
+        log.debug(
+            "Order verification failed, reason={}, field={}, expectedValue={}, actualValue={}",
+            e.getReason(), e.getField(), e.getExpectedValue(), e.getActualValue()
+        );
+
+        return response(HttpStatus.CONFLICT, e.getMessage());
     }
 
 

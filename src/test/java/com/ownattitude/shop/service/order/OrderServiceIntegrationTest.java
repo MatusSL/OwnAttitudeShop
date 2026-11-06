@@ -175,7 +175,7 @@ class OrderServiceIntegrationTest {
             otherPurchase.executeWithoutResult(other ->
                 jdbc.update("UPDATE products SET stock=90 WHERE id=?", productId));
 
-            productService.decreaseProductStock(order);
+            productService.reserveStock(order);
         });
 
         assertThat(products.findById(productId).orElseThrow().getStock())

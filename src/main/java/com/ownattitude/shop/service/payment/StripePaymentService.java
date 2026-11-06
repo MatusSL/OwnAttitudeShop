@@ -87,7 +87,7 @@ public class StripePaymentService implements IPaymentService {
         }
 
         Cart cart;
-        
+
         try {
             cart = cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
         } catch (ResourceNotFoundException e) {

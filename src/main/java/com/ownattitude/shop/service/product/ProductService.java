@@ -22,10 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 @Slf4j
 @Service
@@ -79,7 +76,6 @@ public class ProductService implements IProductService {
     }
 
     private ProductDto toProductDto(Product product, boolean includeImages) {
-//        ProductDto productDto = new ProductDto();
         ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
             .id(product.getId())
             .images(
@@ -194,7 +190,7 @@ public class ProductService implements IProductService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void decreaseProductStock(Order order) {
+    public void reserveStock(Order order) {
         Map<UUID, Integer> quantities = new HashMap<>();
 
         for (OrderItem item : order.getItems()) {
@@ -217,8 +213,33 @@ public class ProductService implements IProductService {
             if (remainingStock < 0) {
                 throw new IllegalStateException("Cannot buy more than stock");
             }
-            
+
             product.setStock(remainingStock);
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void increaseStock(Order order) {
+        Map<UUID, Integer> quantities = new HashMap<>();
+
+        for (OrderItem item : order.getItems()) {
+            UUID productId = item.getProduct().getId();
+            quantities.merge(productId, item.getQuantity(), Math::addExact);
+        }
+
+        Set<UUID> productIds = quantities.keySet();
+        List<Product> products = productRepository.findAllByIdInForUpdate(productIds);
+
+        if (products.size() != quantities.size()) {
+            throw new IllegalStateException("An ordered product no longer exists");
+        }
+
+        products.forEach(entityManager::refresh);
+
+        for (Product product : products) {
+            int newStock = product.getStock() + quantities.get(product.getId());
+            product.setStock(newStock);
         }
     }
 }

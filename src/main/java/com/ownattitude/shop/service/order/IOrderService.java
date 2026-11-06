@@ -15,11 +15,11 @@ public interface IOrderService {
 
     void applyPaidCheckout(StripeWebhookData data);
 
+    void applyUnsuccessfulCheckout(StripeWebhookData data);
+
     Optional<Order> findByUserIdAndIdempotencyKey(UUID userId, UUID idempotencyKey);
 
     void attachPaymentSessionId(UUID orderId, String paymentSessionId);
-
-    Order getOrderById(UUID orderId);
 
     Page<OrderDto> getAllOrders(Pageable pageable);
 

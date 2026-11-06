@@ -25,5 +25,7 @@ public interface IProductService {
 
     void deleteProductById(UUID id);
 
-    void decreaseProductStock(Order order);
+    void reserveStock(Order order);
+
+    void increaseStock(Order order);
 }

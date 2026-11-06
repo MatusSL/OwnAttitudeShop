@@ -7,6 +7,7 @@ import com.ownattitude.shop.entity.CartItem;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.OrderItem;
 import com.ownattitude.shop.enums.OrderStatus;
+import com.ownattitude.shop.exceptions.OrderVerificationException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
@@ -47,33 +48,68 @@ public class OrderService implements IOrderService {
         log.info("applyPaidCheckout started for data={}", data);
 
         UUID orderId = UUID.fromString(data.getClientReferenceId());
-        String eventId = data.getEventId();
-        boolean claimed = stripeEventService.claimEvent(eventId);
 
-        if (!claimed) {
-            log.debug("Skipping duplicated webhook={}", data);
+        if (eventAlreadyClaimed(data)) {
             return;
         }
 
         Order order = getOrderByIdForUpdate(orderId);
+        OrderStatus orderStatus = order.getStatus();
 
-        if (!verifyOrderAgainstWebhookData(data, order)) {
-            log.debug(
-                "Failed to verify webhook data against found order, data={} order={}",
-                data, order
-            );
-
-            throw new RuntimeException("Failed to verify order");
+        if (orderStatus == OrderStatus.PAID) {
+            return; //Another success event for the same order
         }
 
-        if (order.getStatus() != OrderStatus.PAID) {
-            order.setStatus(OrderStatus.PAID);
+        verifyOrderAgainstWebhookData(data, order);
+
+        if (orderStatus != OrderStatus.PENDING_PAYMENT) {
+            log.error(
+                "Payment received for unexpected order status: orderId={} status={} eventId={}",
+                order.getId(), orderStatus, data.getEventId()
+            );
+            throw new IllegalStateException(
+                "Paid checkout requires payment reconciliation"
+            );
+        }
+
+        order.setStatus(OrderStatus.PAID);
+        orderRepository.save(order);
+
+        cartService.checkoutCart(order.getCart());
+        log.info("Order successfully updated to PAID and saved");
+    }
+
+    @Override
+    @Transactional
+    public void applyUnsuccessfulCheckout(StripeWebhookData data) {
+        if (eventAlreadyClaimed(data)) {
+            return;
+        }
+
+        UUID orderId = UUID.fromString(data.getClientReferenceId());
+        Order order = getOrderByIdForUpdate(orderId);
+
+        verifyOrderAgainstWebhookData(data, order);
+
+        if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
+            order.setStatus(OrderStatus.CANCELLED);
             orderRepository.save(order);
 
-            productService.decreaseProductStock(order);
-            cartService.checkoutCart(order.getCart());
-            log.info("Order successfully updated to PAID and saved to DB");
+            productService.increaseStock(order);
+            log.info("Order successfully updated to CANCELLED and saved");
         }
+
+    }
+
+    private boolean eventAlreadyClaimed(StripeWebhookData data) {
+        boolean claimed = stripeEventService.claimEvent(data.getEventId());
+
+        if (claimed) {
+            return false;
+        }
+
+        log.debug("Skipping duplicated webhook={}", data);
+        return true;
     }
 
 
@@ -106,24 +142,15 @@ public class OrderService implements IOrderService {
     @Transactional
     public void attachPaymentSessionId(UUID orderId, String paymentSessionId) throws IllegalStateException {
         Order order = getOrderByIdForUpdate(orderId);
+
         if (order.getPaymentSessionId() != null && !order.getPaymentSessionId().equals(paymentSessionId)) {
             throw new IllegalStateException("Order is already attached to another payment session");
         }
+
         order.setPaymentSessionId(paymentSessionId);
         orderRepository.save(order);
     }
 
-    @Override
-    public Order getOrderById(UUID orderId) throws ResourceNotFoundException {
-        return orderRepository.findById(orderId)
-            .orElseThrow(() -> {
-                log.error("Failed to find order by orderId={}", orderId);
-
-                return new ResourceNotFoundException(
-                    "Failed to find order", "order", orderId.toString()
-                );
-            });
-    }
 
     @Override
     @Transactional(readOnly = true)
@@ -145,25 +172,57 @@ public class OrderService implements IOrderService {
 
     private Order createPendingCartOrder(Cart cart, UUID idempotencyKey) {
         cart = cartService.freezeForCheckout(cart.getId());
+
         Order order = createOrder(cart, idempotencyKey);
         assignOrderItems(cart, order);
+
+        productService.reserveStock(order);
+
         return orderRepository.save(order);
     }
 
-    private boolean verifyOrderAgainstWebhookData(StripeWebhookData data, Order order) {
+    private void verifyOrderAgainstWebhookData(StripeWebhookData data, Order order) throws OrderVerificationException {
         if (data == null || order == null) {
-            return false;
+            log.error("Order verification failed: missing webhook data or order");
+
+            String missingInput = data == null ? "webhookData" : "order";
+            throw new OrderVerificationException(
+                "Missing required input", missingInput, "non-null", null
+            );
         }
 
         if (!verifyOrderPrice(data, order)) {
-            return false;
+            log.error(
+                "Order amount mismatch: orderId={} eventId={} expected={} actual={}",
+                order.getId(), data.getEventId(),
+                order.getTotal(), data.getAmount()
+            );
+            throw new OrderVerificationException(
+                "Order amount mismatch", "amount", order.getTotal(), data.getAmount()
+            );
         }
 
         if (!verifyPaymentSessionId(data, order)) {
-            return false;
+            log.error(
+                "Order session mismatch: orderId={} eventId={} expected={} actual={}",
+                order.getId(), data.getEventId(),
+                order.getPaymentSessionId(), data.getSessionId()
+            );
+            throw new OrderVerificationException(
+                "Order session mismatch", "sessionId", order.getPaymentSessionId(), data.getSessionId()
+            );
         }
 
-        return verifyCurrency(data, order);
+        if (!verifyCurrency(data, order)) {
+            log.error(
+                "Order currency mismatch: orderId={} eventId={} expected={} actual={}",
+                order.getId(), data.getEventId(),
+                order.getCurrency(), data.getCurrency()
+            );
+            throw new OrderVerificationException(
+                "Order currency mismatch", "currency", order.getCurrency(), data.getCurrency()
+            );
+        }
     }
 
     private static boolean verifyCurrency(StripeWebhookData data, Order order) {

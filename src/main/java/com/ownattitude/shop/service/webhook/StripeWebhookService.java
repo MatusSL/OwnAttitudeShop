@@ -32,21 +32,44 @@ public class StripeWebhookService implements IWebhookService {
 
         Event event = constructEvent(payload, signature);
 
-        if (!isPaymentSucceededEventType(event)) {
+        if (!isPaymentExpiredEventType(event) && !isPaymentSucceededEventType(event)) {
+            log.debug(
+                "Ignoring Stripe event: eventId={} type={}",
+                event.getId(), event.getType()
+            );
             return;
         }
 
         Session session = extractSession(event);
+
+        StripeWebhookData data = getStripeWebhookData(event, session);
+        log.info("StripeWebhookData extracted from event and session");
+
+
+        String clientRefId = data.getClientReferenceId();
+
+        if (isPaymentExpiredEventType(event)) {
+            log.info("Applying unsuccessful checkout to order={}", clientRefId);
+            orderService.applyUnsuccessfulCheckout(data);
+
+            log.debug("Successfully applied unsuccessful checkout to order={}", clientRefId);
+            return;
+        }
 
         if (!session.getPaymentStatus().equals("paid")) {
             log.debug("Session payment status does not equal 'paid'");
             return;
         }
 
-        StripeWebhookData data = getStripeWebhookData(event, session);
-        log.info("StripeWebhookData extracted from event and session");
+        log.info("Applying successful checkout to order={}", clientRefId);
 
         orderService.applyPaidCheckout(data);
+        log.debug("Successfully applied successful checkout to order={}", clientRefId);
+    }
+
+    private static boolean isPaymentExpiredEventType(Event event) {
+        String eventType = event.getType();
+        return eventType.equals("checkout.session.expired");
     }
 
     private static boolean isPaymentSucceededEventType(Event event) {
@@ -57,12 +80,7 @@ public class StripeWebhookService implements IWebhookService {
 
         String eventType = event.getType();
 
-        if (paymentSucceededTypes.contains(eventType)) {
-            return true;
-        }
-
-        log.debug("Unexpected webhook EventType={} for Event={}", event.getType(), event);
-        return false;
+        return paymentSucceededTypes.contains(eventType);
     }
 
     private StripeWebhookData getStripeWebhookData(Event event, Session session) {

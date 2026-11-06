@@ -34,7 +34,7 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
 
     @EntityGraph(attributePaths = "images")
     @Query("SELECT p FROM Product p WHERE p.id = :product_id")
-    Optional<Product> findByIdWithAllImages(@Param("id") UUID id);
+    Optional<Product> findByIdWithAllImages(@Param("product_id") UUID id);
 
     @Query("""
             SELECT new com.ownattitude.shop.model.ProductWithCover(
