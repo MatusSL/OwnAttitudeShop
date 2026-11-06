@@ -5,6 +5,7 @@ import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
+import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +33,7 @@ public class StripeWebhookService implements IWebhookService {
 
         Event event = constructEvent(payload, signature);
 
-        if (!isPaymentExpiredEventType(event) && !isPaymentSucceededEventType(event)) {
+        if (isUnexpectedEventType(event)) {
             log.debug(
                 "Ignoring Stripe event: eventId={} type={}",
                 event.getId(), event.getType()
@@ -48,7 +49,7 @@ public class StripeWebhookService implements IWebhookService {
 
         String clientRefId = data.getClientReferenceId();
 
-        if (isPaymentExpiredEventType(event)) {
+        if (isPaymentUnsuccessfulEventType(event)) {
             log.info("Applying unsuccessful checkout to order={}", clientRefId);
             orderService.applyUnsuccessfulCheckout(data);
 
@@ -67,9 +68,18 @@ public class StripeWebhookService implements IWebhookService {
         log.debug("Successfully applied successful checkout to order={}", clientRefId);
     }
 
-    private static boolean isPaymentExpiredEventType(Event event) {
+    private static boolean isUnexpectedEventType(Event event) {
+        return !isPaymentUnsuccessfulEventType(event) && !isPaymentSucceededEventType(event);
+    }
+
+    private static boolean isPaymentUnsuccessfulEventType(Event event) {
+        List<String> unsuccessfulEventTypes = List.of(
+            "checkout.session.expired",
+            "checkout.session.async_payment_failed"
+        );
+
         String eventType = event.getType();
-        return eventType.equals("checkout.session.expired");
+        return unsuccessfulEventTypes.contains(eventType);
     }
 
     private static boolean isPaymentSucceededEventType(Event event) {
@@ -102,7 +112,10 @@ public class StripeWebhookService implements IWebhookService {
             return event;
 
         } catch (SignatureVerificationException | JsonParseException e) {
-            log.error("Failed to construct event from stripe payload={}", payload);
+            log.error(
+                "Stripe webhook rejected: reason={}",
+                e.getClass().getSimpleName()
+            );
 
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Invalid Stripe webhook", e
@@ -111,10 +124,16 @@ public class StripeWebhookService implements IWebhookService {
     }
 
     private Session extractSession(Event event) throws IllegalStateException {
-        var object = event.getDataObjectDeserializer()
+        StripeObject object = event.getDataObjectDeserializer()
             .getObject()
             .orElseThrow(() -> {
-                log.error("Failed to get StripeObject from DeserializerEvent={}", event);
+
+                log.error(
+                    "Cannot deserialize Stripe event: eventId={} type={} apiVersion={}",
+                    event.getId(),
+                    event.getType(),
+                    event.getApiVersion()
+                );
 
                 return new IllegalStateException(
                     "Cannot deserialize Stripe event " + event.getId()
@@ -126,7 +145,13 @@ public class StripeWebhookService implements IWebhookService {
             return session;
         }
 
-        log.error("Failed to get Session from StripeObject={}", object);
+        log.error(
+            "Expected Checkout Session: eventId={} type={} actualClass={}",
+            event.getId(),
+            event.getType(),
+            object.getClass().getSimpleName()
+        );
+        
         throw new IllegalStateException(
             "Expected Checkout Session for event " + event.getId()
         );
