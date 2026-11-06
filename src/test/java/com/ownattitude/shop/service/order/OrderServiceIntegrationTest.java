@@ -126,36 +126,49 @@ class OrderServiceIntegrationTest {
     }
 
     @Test
-    void checkoutMustDeductEveryOrderLineForTheSameProduct() {
+    void reservationMustDeductEveryOrderLineForTheSameProductAndPaymentMustNotDeductAgain() {
         Cart cart = cart(user(), "10.00", 2);
         UUID productId = cart.getItems().getFirst().getProduct().getId();
-        Order order = orderWithRepeatedProduct(cart, 3);
+        Order order = unreservedOrder(cart, 2, 3);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            cartService.freezeForCheckout(cart.getId());
+            productService.reserveStock(order);
+            orders.saveAndFlush(order);
+        });
+
+        assertThat(products.findById(productId).orElseThrow().getStock())
+            .as("Reserve all 5 units before accepting payment")
+            .isEqualTo(95);
         service.attachPaymentSessionId(order.getId(), "cs_test_stock_lines");
 
         service.applyPaidCheckout(paidData(order, "evt_test_stock_lines", "cs_test_stock_lines"));
 
         assertThat(products.findById(productId).orElseThrow().getStock())
-            .as("Two lines buying 2 and 3 units must deduct all 5 units")
+            .as("Payment must not deduct the already reserved 5 units again")
             .isEqualTo(95);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
     @Test
-    void checkoutMustRejectCombinedQuantityAboveStockAndRollBackTheEvent() {
+    void reservationMustRejectCombinedQuantityAboveStockAndRollBackCheckout() {
         Cart cart = cart(user(), "10.00", 2);
         UUID productId = cart.getItems().getFirst().getProduct().getId();
-        Order order = orderWithRepeatedProduct(cart, 3);
+        Order order = unreservedOrder(cart, 2, 3);
         jdbc.update("UPDATE products SET stock=4 WHERE id=?", productId);
-        service.attachPaymentSessionId(order.getId(), "cs_test_combined_stock");
-        StripeWebhookData data = paidData(order, "evt_test_combined_stock", "cs_test_combined_stock");
 
-        assertThatThrownBy(() -> service.applyPaidCheckout(data))
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            cartService.freezeForCheckout(cart.getId());
+            productService.reserveStock(order);
+            orders.saveAndFlush(order);
+        }))
             .as("Each line fits separately, but together they exceed available stock")
             .isInstanceOf(IllegalStateException.class);
 
         assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(4);
-        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
-        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.CHECKOUT_PENDING);
-        assertThat(stripeEventRepository.existsById(data.getEventId())).isFalse();
+        assertThat(orders.count()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_items", Long.class)).isZero();
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.ACTIVE);
     }
 
 
@@ -163,7 +176,7 @@ class OrderServiceIntegrationTest {
     void stockLockMustNotOverwriteACommittedChangeWithAnAlreadyLoadedStockValue() {
         Cart cart = cart(user(), "10.00", 2);
         UUID productId = cart.getItems().getFirst().getProduct().getId();
-        Order order = service.findOrCreateOrder(cart, UUID.randomUUID());
+        Order order = unreservedOrder(cart, 2);
 
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
             // Products can already be managed, including through order.items.product.
@@ -175,12 +188,28 @@ class OrderServiceIntegrationTest {
             otherPurchase.executeWithoutResult(other ->
                 jdbc.update("UPDATE products SET stock=90 WHERE id=?", productId));
 
+            assertThat(alreadyLoaded.getStock())
+                .as("This persistence context still holds the stale value before reservation")
+                .isEqualTo(100);
             productService.reserveStock(order);
         });
 
         assertThat(products.findById(productId).orElseThrow().getStock())
             .as("Preserve the other purchase's 10 units, then deduct this order's 2 units")
             .isEqualTo(88);
+    }
+
+    // Builds snapshots without calling findOrCreateOrder, which already reserves stock.
+    private Order unreservedOrder(Cart cart, int... quantities) {
+        Product product = cart.getItems().getFirst().getProduct();
+        Order order = Order.builder().user(cart.getUser()).cart(cart)
+            .idempotencyKey(UUID.randomUUID()).currency("eur").total(BigDecimal.ZERO).build();
+        for (int quantity : quantities) {
+            order.addItem(OrderItem.builder().product(product).productName(product.getName())
+                .unitPrice(product.getPrice()).quantity(quantity).build());
+            order.setTotal(order.getTotal().add(product.getPrice().multiply(BigDecimal.valueOf(quantity))));
+        }
+        return order;
     }
 
     private Order orderWithRepeatedProduct(Cart cart, int additionalQuantity) {
