@@ -51,6 +51,7 @@ public class StripePaymentService implements IPaymentService {
             orderService.attachPaymentSessionId(order.getId(), session.getId());
 
         } catch (StripeException | IllegalStateException e) {
+            orderService.restoreStock(order);
             throw new RuntimeException(e);
         }
 
@@ -60,7 +61,6 @@ public class StripePaymentService implements IPaymentService {
     @Override
     public String startCheckout(UUID userId, UUID idempotencyKey) throws IllegalStateException {
         log.info("Payment process started");
-
 
         try {
             Order order = getOrCreateOrder(userId, idempotencyKey);
@@ -197,7 +197,6 @@ public class StripePaymentService implements IPaymentService {
                     userId.toString(), item.getProduct().getId().toString()
                 );
             }
-
         }
     }
 
@@ -249,5 +248,4 @@ public class StripePaymentService implements IPaymentService {
             .setPriceData(priceData)
             .build();
     }
-
 }

@@ -95,7 +95,7 @@ public class OrderService implements IOrderService {
             order.setStatus(OrderStatus.CANCELLED);
             orderRepository.save(order);
 
-            productService.increaseStock(order);
+            restoreStock(order);
             log.info("Order successfully updated to CANCELLED and saved");
         }
 
@@ -169,6 +169,18 @@ public class OrderService implements IOrderService {
         return getSortedOrderDtoPage(pageable, idPage);
     }
 
+    @Override
+    public void reserveStock(Order order) {
+        productService.reserveStock(order);
+        log.info("Stock successfully reserved for orderId={}", order.getId());
+    }
+
+    @Override
+    public void restoreStock(Order order) {
+        productService.restoreStock(order);
+        log.info("Stock successfully restored for orderId={}", order.getId());
+    }
+
 
     private Order createPendingCartOrder(Cart cart, UUID idempotencyKey) {
         cart = cartService.freezeForCheckout(cart.getId());
@@ -176,7 +188,7 @@ public class OrderService implements IOrderService {
         Order order = createOrder(cart, idempotencyKey);
         assignOrderItems(cart, order);
 
-        productService.reserveStock(order);
+        reserveStock(order);
 
         return orderRepository.save(order);
     }

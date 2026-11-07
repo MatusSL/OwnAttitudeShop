@@ -24,4 +24,8 @@ public interface IOrderService {
     Page<OrderDto> getAllOrders(Pageable pageable);
 
     Page<OrderDto> getAllOrdersByUserId(UUID userId, Pageable pageable);
+
+    void reserveStock(Order order);
+
+    void restoreStock(Order order);
 }

@@ -27,5 +27,5 @@ public interface IProductService {
 
     void reserveStock(Order order);
 
-    void increaseStock(Order order);
+    void restoreStock(Order order);
 }

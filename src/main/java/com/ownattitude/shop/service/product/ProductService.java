@@ -220,7 +220,7 @@ public class ProductService implements IProductService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void increaseStock(Order order) {
+    public void restoreStock(Order order) {
         Map<UUID, Integer> quantities = new HashMap<>();
 
         for (OrderItem item : order.getItems()) {

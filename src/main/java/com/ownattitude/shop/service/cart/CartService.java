@@ -156,7 +156,7 @@ public class CartService implements ICartService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Cart freezeForCheckout(UUID cartId) {
+    public Cart freezeForCheckout(UUID cartId) throws ResourceNotFoundException, IllegalStateException {
         Cart cart = cartRepository.findByIdForUpdate(cartId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found", "cart", cartId.toString()));
 
