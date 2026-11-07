@@ -43,18 +43,31 @@ public class StripePaymentService implements IPaymentService {
 
 
     @Override
-    public String startCheckout(UUID userId, UUID idempotencyKey) {
-        log.info("Payment process started");
-
-        Order order = getOrCreateOrder(userId, idempotencyKey);
+    public Session ensureCheckoutSession(Order order) {
+        Session session;
 
         try {
-            Session session = getSession(order);
-
+            session = getSession(order);
             orderService.attachPaymentSessionId(order.getId(), session.getId());
+
+        } catch (StripeException | IllegalStateException e) {
+            throw new RuntimeException(e);
+        }
+
+        return session;
+    }
+
+    @Override
+    public String startCheckout(UUID userId, UUID idempotencyKey) throws IllegalStateException {
+        log.info("Payment process started");
+
+
+        try {
+            Order order = getOrCreateOrder(userId, idempotencyKey);
+            Session session = ensureCheckoutSession(order);
             return session.getUrl();
 
-        } catch (StripeException | ResourceNotFoundException | DataIntegrityViolationException exception) {
+        } catch (ResourceNotFoundException | DataIntegrityViolationException exception) {
             throw new IllegalStateException(
                 "Failed to create Stripe checkout session",
                 exception
@@ -100,7 +113,9 @@ public class StripePaymentService implements IPaymentService {
         return options;
     }
 
-    private Order getOrCreateOrder(UUID userId, UUID idempotencyKey) {
+    private Order getOrCreateOrder(
+        UUID userId, UUID idempotencyKey
+    ) throws ResourceNotFoundException, DataIntegrityViolationException {
         var existing = orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
 
         if (existing.isPresent()) {
