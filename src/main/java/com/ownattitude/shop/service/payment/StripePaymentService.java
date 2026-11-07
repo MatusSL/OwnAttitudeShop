@@ -8,6 +8,7 @@ import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.StripeClient;
 import com.stripe.exception.StripeException;
+import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.param.checkout.SessionCreateParams.LineItem;
@@ -46,29 +47,11 @@ public class StripePaymentService implements IPaymentService {
         log.info("Payment process started");
 
         Order order = getOrCreateOrder(userId, idempotencyKey);
-        List<LineItem> lineItems = getLineItems(order);
-
-        UUID orderId = order.getId();
-
-        var params = SessionCreateParams.builder()
-            .setClientReferenceId(orderId.toString())
-            .setMode(Mode.PAYMENT)
-            .addAllLineItem(lineItems)
-            .setSuccessUrl(successUrl)
-            .setCancelUrl(cancelUrl)
-            .build();
-
-        var options = RequestOptions.builder()
-            .setIdempotencyKey("checkout: " + orderId)
-            .build();
 
         try {
-            var session = stripeClient.v1()
-                .checkout()
-                .sessions()
-                .create(params, options);
+            Session session = getSession(order);
 
-            orderService.attachPaymentSessionId(orderId, session.getId());
+            orderService.attachPaymentSessionId(order.getId(), session.getId());
             return session.getUrl();
 
         } catch (StripeException | ResourceNotFoundException | DataIntegrityViolationException exception) {
@@ -77,6 +60,44 @@ public class StripePaymentService implements IPaymentService {
                 exception
             );
         }
+    }
+
+    private Session getSession(Order order) throws StripeException {
+        List<LineItem> lineItems = getLineItems(order);
+
+        UUID orderId = order.getId();
+        SessionCreateParams params = getSessionCreateParams(orderId, lineItems);
+        RequestOptions options = getOptions(orderId);
+
+        Session session = stripeClient.v1()
+            .checkout()
+            .sessions()
+            .create(params, options);
+
+        log.info("Session successfully created for orderId={}", orderId);
+        return session;
+    }
+
+    private SessionCreateParams getSessionCreateParams(UUID orderId, List<LineItem> lineItems) {
+        var params = SessionCreateParams.builder()
+            .setClientReferenceId(orderId.toString())
+            .setMode(Mode.PAYMENT)
+            .addAllLineItem(lineItems)
+            .setSuccessUrl(successUrl)
+            .setCancelUrl(cancelUrl)
+            .build();
+
+        log.info("Session Create Params successfully created for orderId={}", orderId);
+        return params;
+    }
+
+    private static RequestOptions getOptions(UUID orderId) {
+        var options = RequestOptions.builder()
+            .setIdempotencyKey("checkout: " + orderId)
+            .build();
+
+        log.info("Request Options successfully created for orderId={}", orderId);
+        return options;
     }
 
     private Order getOrCreateOrder(UUID userId, UUID idempotencyKey) {
