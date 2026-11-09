@@ -149,6 +149,7 @@ public class OrderService implements IOrderService {
 
         order.setPaymentSessionId(paymentSessionId);
         orderRepository.save(order);
+        log.info("Payment session id successfully attached");
     }
 
 
@@ -176,7 +177,7 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    public void restoreStock(Order order) {
+    public void restoreStock(Order order) throws IllegalStateException {
         productService.restoreStock(order);
         log.info("Stock successfully restored for orderId={}", order.getId());
     }

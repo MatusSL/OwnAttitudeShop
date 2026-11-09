@@ -1,6 +1,7 @@
 package com.ownattitude.shop.controller;
 
 import com.ownattitude.shop.entity.User;
+import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.service.payment.IPaymentService;
 import org.junit.jupiter.api.Test;
@@ -22,8 +23,10 @@ import java.util.UUID;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(
     controllers = CheckoutController.class,
@@ -31,8 +34,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = JwtAuthentificationFilter.class)
 )
 class CheckoutControllerTest {
-    @Autowired private MockMvc mvc;
-    @MockitoBean private IPaymentService payments;
+    @Autowired
+    private MockMvc mvc;
+    @MockitoBean
+    private IPaymentService payments;
     private final UUID userId = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
 
@@ -84,6 +89,21 @@ class CheckoutControllerTest {
         mvc.perform(post("/api/v1/checkout").with(authenticatedUser()).with(csrf()).header("Idempotency-Key", key))
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.message").value("Something went wrong"));
+    }
+
+    @Test
+    void checkoutFailureReturnsGenericMessageWithoutDiagnosticDetails() throws Exception {
+        var failure = new CheckoutException(
+            "Sensitive database detail",
+            CheckoutException.Stage.ORDER_CREATION, null,
+            new IllegalStateException("Internal cause")
+        );
+        when(payments.startCheckout(userId, key)).thenThrow(failure);
+
+        mvc.perform(post("/api/v1/checkout").with(authenticatedUser()).with(csrf()).header("Idempotency-Key", key))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.data").isEmpty())
+            .andExpect(jsonPath("$.message").value("Unable to complete checkout"));
     }
 
     private RequestPostProcessor authenticatedUser() {

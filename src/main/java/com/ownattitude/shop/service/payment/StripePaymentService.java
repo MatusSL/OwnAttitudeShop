@@ -3,6 +3,8 @@ package com.ownattitude.shop.service.payment;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.CheckoutException;
+import com.ownattitude.shop.exceptions.CheckoutException.Stage;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.order.OrderService;
@@ -44,35 +46,34 @@ public class StripePaymentService implements IPaymentService {
 
     @Override
     public Session ensureCheckoutSession(Order order) {
-        Session session;
-
         try {
-            session = getSession(order);
+            Session session = getSession(order);
             orderService.attachPaymentSessionId(order.getId(), session.getId());
-
+            return session;
         } catch (StripeException | IllegalStateException e) {
             orderService.restoreStock(order);
-            throw new RuntimeException(e);
-        }
 
-        return session;
+            Stage stage = e instanceof StripeException ? Stage.SESSION_CREATION : Stage.SESSION_ATTACHMENT;
+            throw new CheckoutException("Failed during " + stage, stage, order.getId(), e);
+        }
     }
 
     @Override
-    public String startCheckout(UUID userId, UUID idempotencyKey) throws IllegalStateException {
-        log.info("Payment process started");
+    public String startCheckout(UUID userId, UUID idempotencyKey) {
+        log.info("Checkout started, userId={} idempotencyKey={}", userId, idempotencyKey);
+
+        Order order = getOrCreateOrder(userId, idempotencyKey);
+        Session session = ensureCheckoutSession(order);
+        String redirectUrl = session.getUrl();
 
         try {
-            Order order = getOrCreateOrder(userId, idempotencyKey);
-            Session session = ensureCheckoutSession(order);
-            return session.getUrl();
-
-        } catch (ResourceNotFoundException | DataIntegrityViolationException exception) {
-            throw new IllegalStateException(
-                "Failed to create Stripe checkout session",
-                exception
+            session.expire();
+        } catch (StripeException cause) {
+            throw new CheckoutException(
+                "Failed to expire checkout session", Stage.SESSION_EXPIRATION, order.getId(), cause
             );
         }
+        return redirectUrl;
     }
 
     private Session getSession(Order order) throws StripeException {
@@ -87,20 +88,23 @@ public class StripePaymentService implements IPaymentService {
             .sessions()
             .create(params, options);
 
-        log.info("Session successfully created for orderId={}", orderId);
+        log.info("Checkout session created, orderId={} paymentSessionId={}", orderId, session.getId());
         return session;
     }
 
     private SessionCreateParams getSessionCreateParams(UUID orderId, List<LineItem> lineItems) {
+        long expiresAt = (System.currentTimeMillis() / 1000L) + (30 * 60); // 30 minutes from now
+
         var params = SessionCreateParams.builder()
             .setClientReferenceId(orderId.toString())
+            .setExpiresAt(expiresAt)
             .setMode(Mode.PAYMENT)
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)
             .setCancelUrl(cancelUrl)
             .build();
 
-        log.info("Session Create Params successfully created for orderId={}", orderId);
+        log.debug("Checkout session parameters prepared, orderId={}", orderId);
         return params;
     }
 
@@ -109,39 +113,44 @@ public class StripePaymentService implements IPaymentService {
             .setIdempotencyKey("checkout: " + orderId)
             .build();
 
-        log.info("Request Options successfully created for orderId={}", orderId);
+        log.debug("Stripe request options prepared, orderId={}", orderId);
         return options;
     }
 
-    private Order getOrCreateOrder(
-        UUID userId, UUID idempotencyKey
-    ) throws ResourceNotFoundException, DataIntegrityViolationException {
+    private Order getOrCreateOrder(UUID userId, UUID idempotencyKey) {
         var existing = orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
-
         if (existing.isPresent()) {
+            log.debug("Reusing checkout order, userId={} orderId={} idempotencyKey={}",
+                userId, existing.get().getId(), idempotencyKey);
             return existing.get();
         }
 
         Cart cart;
-
         try {
             cart = cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
-        } catch (ResourceNotFoundException e) {
+        } catch (ResourceNotFoundException cause) {
             return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                .orElseThrow(() -> e);
+                .orElseThrow(() -> new CheckoutException(
+                    "No active cart or existing checkout order found",
+                    Stage.ORDER_CREATION, null, cause
+                ));
         }
 
         validateCart(cart, userId);
-
         try {
             return orderService.findOrCreateOrder(cart, idempotencyKey);
-        } catch (DataIntegrityViolationException exception) {
-            if (!isOrderIdempotencyConflict(exception)) {
-                throw exception;
+        } catch (DataIntegrityViolationException cause) {
+            if (!isOrderIdempotencyConflict(cause)) {
+                throw new CheckoutException(
+                    "Failed to create checkout order", Stage.ORDER_CREATION, null, cause
+                );
             }
 
             return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                .orElseThrow(() -> exception);
+                .orElseThrow(() -> new CheckoutException(
+                    "Checkout order not found after idempotency conflict",
+                    Stage.ORDER_CREATION, null, cause
+                ));
         }
     }
 

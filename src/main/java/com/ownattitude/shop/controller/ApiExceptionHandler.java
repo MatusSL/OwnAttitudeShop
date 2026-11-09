@@ -19,6 +19,15 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+    @ExceptionHandler(CheckoutException.class)
+    ResponseEntity<ApiResponse> handleCheckout(CheckoutException exception) {
+        log.error(
+            "Checkout failed, stage={} orderId={} reason={}",
+            exception.getStage(), exception.getOrderId(), exception.getMessage(), exception
+        );
+        return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to complete checkout");
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ApiResponse> handleNotFound(@NonNull ResourceNotFoundException exception) {
         log.debug(
