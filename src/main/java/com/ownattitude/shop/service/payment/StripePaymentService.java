@@ -2,9 +2,9 @@ package com.ownattitude.shop.service.payment;
 
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
+import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CartException;
 import com.ownattitude.shop.exceptions.CheckoutException;
-import com.ownattitude.shop.exceptions.CheckoutException.Stage;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.order.OrderService;
@@ -53,7 +53,10 @@ public class StripePaymentService implements IPaymentService {
         } catch (StripeException | IllegalStateException e) {
             orderService.restoreStock(order);
 
-            Stage stage = e instanceof StripeException ? Stage.SESSION_CREATION : Stage.SESSION_ATTACHMENT;
+            CheckoutStage stage = e instanceof StripeException
+                ? CheckoutStage.SESSION_CREATION
+                : CheckoutStage.SESSION_ATTACHMENT;
+
             throw new CheckoutException("Failed during " + stage, stage, order.getId(), e);
         }
     }
@@ -70,7 +73,7 @@ public class StripePaymentService implements IPaymentService {
             session.expire();
         } catch (StripeException cause) {
             throw new CheckoutException(
-                "Failed to expire checkout session", Stage.SESSION_EXPIRATION, order.getId(), cause
+                "Failed to expire checkout session", CheckoutStage.SESSION_EXPIRATION, order.getId(), cause
             );
         }
         return redirectUrl;
@@ -132,7 +135,7 @@ public class StripePaymentService implements IPaymentService {
             return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
                 .orElseThrow(() -> new CheckoutException(
                     "No active cart or existing checkout order found",
-                    Stage.ORDER_CREATION, null, cause
+                    CheckoutStage.ORDER_CREATION, null, cause
                 ));
         }
 
@@ -142,14 +145,14 @@ public class StripePaymentService implements IPaymentService {
         } catch (DataIntegrityViolationException cause) {
             if (!isOrderIdempotencyConflict(cause)) {
                 throw new CheckoutException(
-                    "Failed to create checkout order", Stage.ORDER_CREATION, null, cause
+                    "Failed to create checkout order", CheckoutStage.ORDER_CREATION, null, cause
                 );
             }
 
             return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
                 .orElseThrow(() -> new CheckoutException(
                     "Checkout order not found after idempotency conflict",
-                    Stage.ORDER_CREATION, null, cause
+                    CheckoutStage.ORDER_CREATION, null, cause
                 ));
         }
     }

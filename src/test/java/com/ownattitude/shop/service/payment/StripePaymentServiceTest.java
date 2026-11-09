@@ -2,6 +2,7 @@ package com.ownattitude.shop.service.payment;
 
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
+import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CartException;
 import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
@@ -207,7 +208,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.ORDER_CREATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
                 assertThat(exception.getOrderId()).isNull();
             });
         verifyNoInteractions(stripeClient);
@@ -237,7 +238,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.ORDER_CREATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
             });
         verify(orderService).findByUserIdAndIdempotencyKey(userId, key);
         verifyNoInteractions(stripeClient);
@@ -251,7 +252,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.ORDER_CREATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
             });
         verifyNoInteractions(stripeClient);
     }
@@ -264,7 +265,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.ORDER_CREATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
             });
         verifyNoInteractions(stripeClient);
     }
@@ -278,7 +279,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.SESSION_CREATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_CREATION);
                 assertThat(exception.getOrderId()).isEqualTo(order.getId());
             });
         verify(orderService, never()).attachPaymentSessionId(any(), any());
@@ -294,7 +295,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.SESSION_ATTACHMENT);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
             });
         verify(orderService, never()).restoreStock(any());
         assertThat(service.startCheckout(userId, key)).isEqualTo("https://checkout.stripe.test/session");
@@ -330,7 +331,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.SESSION_ATTACHMENT);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
                 assertThat(exception.getOrderId()).isEqualTo(order.getId());
             });
         verify(orderService).restoreStock(order);
@@ -349,7 +350,7 @@ class StripePaymentServiceTest {
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(paymentFailure);
                 assertThat(exception.getSuppressed()).containsExactly(restorationFailure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.SESSION_CREATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_CREATION);
             });
     }
 
@@ -363,7 +364,7 @@ class StripePaymentServiceTest {
         assertThatThrownBy(() -> service.startCheckout(userId, key))
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutException.Stage.SESSION_EXPIRATION);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_EXPIRATION);
             });
         verify(orderService, never()).restoreStock(any());
     }

@@ -3,6 +3,7 @@ package com.ownattitude.shop.controller;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CheckoutException;
 import com.stripe.exception.ApiException;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ class ApiExceptionHandlerTest {
         UUID orderId = UUID.randomUUID();
         var stripeFailure = new ApiException("Stripe unavailable", "req_test", "api_error", 503, null);
         var failure = new CheckoutException(
-            "Failed to create checkout session", CheckoutException.Stage.SESSION_CREATION, orderId, stripeFailure
+            "Failed to create checkout session", CheckoutStage.SESSION_CREATION, orderId, stripeFailure
         );
         failure.addSuppressed(new IllegalStateException("Stock restoration failed"));
 

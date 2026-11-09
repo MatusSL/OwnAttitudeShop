@@ -1,6 +1,7 @@
 package com.ownattitude.shop.controller;
 
 import com.ownattitude.shop.entity.User;
+import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.service.payment.IPaymentService;
@@ -95,7 +96,7 @@ class CheckoutControllerTest {
     void checkoutFailureReturnsGenericMessageWithoutDiagnosticDetails() throws Exception {
         var failure = new CheckoutException(
             "Sensitive database detail",
-            CheckoutException.Stage.ORDER_CREATION, null,
+            CheckoutStage.ORDER_CREATION, null,
             new IllegalStateException("Internal cause")
         );
         when(payments.startCheckout(userId, key)).thenThrow(failure);
