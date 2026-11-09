@@ -2,7 +2,9 @@ package com.ownattitude.shop.service.payment;
 
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
+import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.order.OrderService;
@@ -27,18 +29,23 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.util.*;
+import java.util.Collections;
+import java.util.Optional;
+import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class StripePaymentServiceTest {
     @Mock(answer = org.mockito.Answers.RETURNS_DEEP_STUBS)
     private StripeClient stripeClient;
-    @Mock private CartService cartService;
-    @Mock private OrderService orderService;
+    @Mock
+    private CartService cartService;
+    @Mock
+    private OrderService orderService;
     private StripePaymentService service;
     private final UUID userId = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
@@ -194,11 +201,16 @@ class StripePaymentServiceTest {
     }
 
     @Test
-    void missingCartPropagatesWithoutStripeCall() {
+    void missingCartPreservesCauseAndStage() {
         when(orderService.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.empty());
         var failure = new ResourceNotFoundException("No active cart", "cart", userId.toString());
-        when(cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenThrow(failure);
-        assertThatThrownBy(() -> service.startCheckout(userId, key)).isSameAs(failure);
+        when(cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenThrow(failure);
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
+                assertThat(exception.getOrderId()).isNull();
+            });
         verifyNoInteractions(stripeClient);
     }
 
@@ -223,7 +235,11 @@ class StripePaymentServiceTest {
         validNewCart();
         var failure = conflict(constraint);
         when(orderService.findOrCreateOrder(cart, key)).thenThrow(failure);
-        assertThatThrownBy(() -> service.startCheckout(userId, key)).isSameAs(failure);
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
+            });
         verify(orderService).findByUserIdAndIdempotencyKey(userId, key);
         verifyNoInteractions(stripeClient);
     }
@@ -233,16 +249,24 @@ class StripePaymentServiceTest {
         validNewCart();
         var failure = new DataIntegrityViolationException("Other database error");
         when(orderService.findOrCreateOrder(cart, key)).thenThrow(failure);
-        assertThatThrownBy(() -> service.startCheckout(userId, key)).isSameAs(failure);
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
+            });
         verifyNoInteractions(stripeClient);
     }
 
     @Test
-    void conflictWithoutRecoverableOrderRethrowsOriginalFailure() {
+    void conflictWithoutRecoverableOrderPreservesOriginalCause() {
         validNewCart();
         var failure = conflict("uk_orders_user_id_idempotency_key");
         when(orderService.findOrCreateOrder(cart, key)).thenThrow(failure);
-        assertThatThrownBy(() -> service.startCheckout(userId, key)).isSameAs(failure);
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
+            });
         verifyNoInteractions(stripeClient);
     }
 
@@ -253,7 +277,11 @@ class StripePaymentServiceTest {
         when(stripeClient.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
             .thenThrow(failure);
         assertThatThrownBy(() -> service.startCheckout(userId, key))
-            .isInstanceOf(IllegalStateException.class).hasCause(failure);
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_CREATION);
+                assertThat(exception.getOrderId()).isEqualTo(order.getId());
+            });
         verify(orderService, never()).attachPaymentSessionId(any(), any());
     }
 
@@ -261,14 +289,84 @@ class StripePaymentServiceTest {
     void retryAfterAttachmentFailureReusesOrderAndStripeParameters() throws Exception {
         existingOrder();
         success();
-        doThrow(new DataIntegrityViolationException("Attachment failed")).doNothing()
+        var failure = new DataIntegrityViolationException("Attachment failed");
+        doThrow(failure).doNothing()
             .when(orderService).attachPaymentSessionId(order.getId(), "cs_test_saved");
-        assertThatThrownBy(() -> service.startCheckout(userId, key)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
+            });
+        verify(orderService, never()).restoreStock(any());
         assertThat(service.startCheckout(userId, key)).isEqualTo("https://checkout.stripe.test/session");
         var captured = ArgumentCaptor.forClass(SessionCreateParams.class);
         verify(stripeClient.v1().checkout().sessions(), times(2)).create(captured.capture(), any(RequestOptions.class));
         assertThat(captured.getAllValues().get(0).toMap()).isEqualTo(captured.getAllValues().get(1).toMap());
         verifyNoInteractions(cartService);
+    }
+
+    @Test
+    void restoresStockAfterFailedPaymentForStripeException() throws Exception {
+        validNewCart();
+        when(orderService.findOrCreateOrder(cart, key)).thenReturn(order);
+        var failure = new ApiException("Stripe unavailable", "req_test", "api_error", 503, null);
+        when(stripeClient.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
+            .thenThrow(failure);
+
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOf(CheckoutException.class);
+
+        verify(orderService).findOrCreateOrder(cart, key);
+        verify(orderService).restoreStock(order);
+        verify(orderService, never()).attachPaymentSessionId(any(), any());
+    }
+
+    @Test
+    void attachmentConflictRestoresStockAndPreservesCause() throws Exception {
+        existingOrder();
+        success();
+        var failure = new IllegalStateException("Order already has another session");
+        doThrow(failure).when(orderService).attachPaymentSessionId(order.getId(), "cs_test_saved");
+
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
+                assertThat(exception.getOrderId()).isEqualTo(order.getId());
+            });
+        verify(orderService).restoreStock(order);
+    }
+
+    @Test
+    void restorationFailureDoesNotHideOriginalCheckoutFailure() throws Exception {
+        existingOrder();
+        var paymentFailure = new ApiException("Stripe unavailable", "req_test", "api_error", 503, null);
+        var restorationFailure = new IllegalStateException("Stock restoration failed");
+        when(stripeClient.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
+            .thenThrow(paymentFailure);
+        doThrow(restorationFailure).when(orderService).restoreStock(order);
+
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(paymentFailure);
+                assertThat(exception.getSuppressed()).containsExactly(restorationFailure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_CREATION);
+            });
+    }
+
+    @Test
+    void expirationFailurePreservesStripeCauseAndOrderId() throws Exception {
+        existingOrder();
+        Session session = success();
+        var failure = new ApiException("Stripe unavailable", "req_expire", "api_error", 503, null);
+        doThrow(failure).when(session).expire();
+
+        assertThatThrownBy(() -> service.startCheckout(userId, key))
+            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
+                assertThat(exception.getCause()).isSameAs(failure);
+                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_EXPIRATION);
+            });
+        verify(orderService, never()).restoreStock(any());
     }
 
     private void existingOrder() {
@@ -277,7 +375,7 @@ class StripePaymentServiceTest {
 
     private void newCart() {
         when(orderService.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.empty());
-        when(cartService.getByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenReturn(cart);
+        when(cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE)).thenReturn(cart);
     }
 
     private void validNewCart() {
@@ -295,12 +393,15 @@ class StripePaymentServiceTest {
         return OrderItem.builder().id(id).productName(name).unitPrice(new BigDecimal(price)).quantity(quantity).build();
     }
 
-    private void success() throws Exception {
-        var session = new Session();
+    private Session success() throws Exception {
+        var session = spy(new Session());
         session.setId("cs_test_saved");
         session.setUrl("https://checkout.stripe.test/session");
+        // expire() is a separate Stripe HTTP call; never use the network in unit tests.
+        lenient().doReturn(session).when(session).expire();
         when(stripeClient.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
             .thenReturn(session);
+        return session;
     }
 
     private SessionCreateParams params() throws Exception {

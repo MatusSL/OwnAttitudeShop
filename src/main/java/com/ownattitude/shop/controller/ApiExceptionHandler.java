@@ -1,9 +1,7 @@
 package com.ownattitude.shop.controller;
 
-import com.ownattitude.shop.exceptions.CartException;
-import com.ownattitude.shop.exceptions.ImageStorageException;
-import com.ownattitude.shop.exceptions.ResourceAlreadyExists;
-import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.google.gson.JsonParseException;
+import com.ownattitude.shop.exceptions.*;
 import com.ownattitude.shop.response.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -20,6 +18,15 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(CheckoutException.class)
+    ResponseEntity<ApiResponse> handleCheckout(CheckoutException exception) {
+        log.error(
+            "Checkout failed, stage={} orderId={} reason={}",
+            exception.getStage(), exception.getOrderId(), exception.getMessage(), exception
+        );
+        return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to complete checkout");
+    }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ApiResponse> handleNotFound(@NonNull ResourceNotFoundException exception) {
@@ -114,9 +121,25 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    ResponseEntity<ApiResponse> handleMethodNotSupported(Exception exception) {
+    ResponseEntity<ApiResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
         return response(HttpStatus.METHOD_NOT_ALLOWED, exception.getMessage());
     }
+
+    @ExceptionHandler(JsonParseException.class)
+    ResponseEntity<ApiResponse> handleJsonSyntax(JsonParseException exception) {
+        return response(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler(OrderVerificationException.class)
+    ResponseEntity<ApiResponse> handleOrderVerification(OrderVerificationException e) {
+        log.debug(
+            "Order verification failed, reason={}, field={}, expectedValue={}, actualValue={}",
+            e.getReason(), e.getField(), e.getExpectedValue(), e.getActualValue()
+        );
+
+        return response(HttpStatus.CONFLICT, e.getMessage());
+    }
+
 
     private @NonNull ResponseEntity<ApiResponse> response(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(new ApiResponse(null, message));

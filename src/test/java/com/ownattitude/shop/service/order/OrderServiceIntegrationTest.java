@@ -3,11 +3,15 @@ package com.ownattitude.shop.service.order;
 import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.*;
-import com.ownattitude.shop.repository.OrderRepository;
-import com.ownattitude.shop.repository.ProductRepository;
-import com.ownattitude.shop.repository.UserRepository;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.model.StripeWebhookData;
+import com.ownattitude.shop.repository.*;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.payment.StripePaymentService;
+import com.ownattitude.shop.service.product.ProductService;
+import com.ownattitude.shop.service.stripeevent.StripeEventService;
+import com.ownattitude.shop.service.webhook.StripeWebhookService;
+import com.ownattitude.shop.support.SignedStripeEvent;
 import com.stripe.StripeClient;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
@@ -17,6 +21,8 @@ import org.hibernate.Hibernate;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -41,9 +47,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -51,7 +57,12 @@ import static org.mockito.Mockito.*;
  * Real PostgreSQL, real Flyway migrations, real Spring transaction proxies. Never calls Stripe.
  */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
-@Import(OrderService.class)
+@Import({
+    OrderService.class,
+    StripeEventService.class,
+    CartService.class,
+    ProductService.class
+})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -62,11 +73,23 @@ class OrderServiceIntegrationTest {
     @Autowired
     private OrderService service;
     @Autowired
+    private CartService cartService;
+    @Autowired
+    private ProductService productService;
+    @Autowired
+    private StripeEventService stripeEventService;
+    @Autowired
     private OrderRepository orders;
     @Autowired
     private UserRepository users;
     @Autowired
     private ProductRepository products;
+    @Autowired
+    private CartRepository cartRepository;
+    @Autowired
+    private CartItemRepository cartItemRepository;
+    @Autowired
+    private ProcessedStripeEventRepository stripeEventRepository;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -74,12 +97,243 @@ class OrderServiceIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
+    @SuppressWarnings("SqlWithoutWhere")
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM processed_stripe_events");
         jdbc.update("DELETE FROM order_items");
         jdbc.update("DELETE FROM orders");
+        jdbc.update("DELETE FROM cart_items");
+        jdbc.update("DELETE FROM carts");
         jdbc.update("DELETE FROM products");
         jdbc.update("DELETE FROM users");
+    }
+
+    @Test
+    void signedPaidWebhookActuallyPaysTheSavedOrder() {
+        Order order = service.findOrCreateOrder(cart(user(), "24.90", 2), UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
+        var webhook = new StripeWebhookService(service);
+        ReflectionTestUtils.setField(webhook, "stripeSecret", SignedStripeEvent.SECRET);
+        String payload = SignedStripeEvent.checkout("evt_test_full_payment", "checkout.session.completed",
+            order.getId().toString(), 4980, "paid").toString();
+
+        webhook.handleWebhook(payload, SignedStripeEvent.signature(payload));
+
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_events WHERE event_id=?",
+            Long.class, "evt_test_full_payment")).isEqualTo(1);
+    }
+
+    @Test
+    void reservationMustDeductEveryOrderLineForTheSameProductAndPaymentMustNotDeductAgain() {
+        Cart cart = cart(user(), "10.00", 2);
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+        Order order = unreservedOrder(cart, 2, 3);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            cartService.freezeForCheckout(cart.getId());
+            productService.reserveStock(order);
+            orders.saveAndFlush(order);
+        });
+
+        assertThat(products.findById(productId).orElseThrow().getStock())
+            .as("Reserve all 5 units before accepting payment")
+            .isEqualTo(95);
+        service.attachPaymentSessionId(order.getId(), "cs_test_stock_lines");
+
+        service.applyPaidCheckout(paidData(order, "evt_test_stock_lines", "cs_test_stock_lines"));
+
+        assertThat(products.findById(productId).orElseThrow().getStock())
+            .as("Payment must not deduct the already reserved 5 units again")
+            .isEqualTo(95);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void reservationMustRejectCombinedQuantityAboveStockAndRollBackCheckout() {
+        Cart cart = cart(user(), "10.00", 2);
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+        Order order = unreservedOrder(cart, 2, 3);
+        jdbc.update("UPDATE products SET stock=4 WHERE id=?", productId);
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            cartService.freezeForCheckout(cart.getId());
+            productService.reserveStock(order);
+            orders.saveAndFlush(order);
+        }))
+            .as("Each line fits separately, but together they exceed available stock")
+            .isInstanceOf(IllegalStateException.class);
+
+        assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(4);
+        assertThat(orders.count()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_items", Long.class)).isZero();
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.ACTIVE);
+    }
+
+
+    @Test
+    void stockLockMustNotOverwriteACommittedChangeWithAnAlreadyLoadedStockValue() {
+        Cart cart = cart(user(), "10.00", 2);
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+        Order order = unreservedOrder(cart, 2);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            // Products can already be managed, including through order.items.product.
+            Product alreadyLoaded = products.findById(productId).orElseThrow();
+            assertThat(alreadyLoaded.getStock()).isEqualTo(100);
+
+            TransactionTemplate otherPurchase = new TransactionTemplate(transactionManager);
+            otherPurchase.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
+            otherPurchase.executeWithoutResult(other ->
+                jdbc.update("UPDATE products SET stock=90 WHERE id=?", productId));
+
+            assertThat(alreadyLoaded.getStock())
+                .as("This persistence context still holds the stale value before reservation")
+                .isEqualTo(100);
+            productService.reserveStock(order);
+        });
+
+        assertThat(products.findById(productId).orElseThrow().getStock())
+            .as("Preserve the other purchase's 10 units, then deduct this order's 2 units")
+            .isEqualTo(88);
+    }
+
+    // Builds snapshots without calling findOrCreateOrder, which already reserves stock.
+    private Order unreservedOrder(Cart cart, int... quantities) {
+        Product product = cart.getItems().getFirst().getProduct();
+        Order order = Order.builder().user(cart.getUser()).cart(cart)
+            .idempotencyKey(UUID.randomUUID()).currency("eur").total(BigDecimal.ZERO).build();
+        for (int quantity : quantities) {
+            order.addItem(OrderItem.builder().product(product).productName(product.getName())
+                .unitPrice(product.getPrice()).quantity(quantity).build());
+            order.setTotal(order.getTotal().add(product.getPrice().multiply(BigDecimal.valueOf(quantity))));
+        }
+        return order;
+    }
+
+    private Order orderWithRepeatedProduct(Cart cart, int additionalQuantity) {
+        Order saved = service.findOrCreateOrder(cart, UUID.randomUUID());
+        return new TransactionTemplate(transactionManager).execute(tx -> {
+            Order managed = orders.findById(saved.getId()).orElseThrow();
+            OrderItem first = managed.getItems().getFirst();
+            managed.addItem(OrderItem.builder().product(first.getProduct())
+                .productName(first.getProductName()).unitPrice(first.getUnitPrice())
+                .quantity(additionalQuantity).build());
+            managed.setTotal(managed.getTotal().add(first.getUnitPrice()
+                .multiply(BigDecimal.valueOf(additionalQuantity))));
+            return orders.saveAndFlush(managed);
+        });
+    }
+
+    @Test
+    void itemsAddedAfterTheOrderSnapshotMustRemainAvailableInTheActiveCart() {
+        Cart cart = cart(user(), "10.00", 2);
+        UUID userId = cart.getUser().getId();
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(cart, UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_cart_changed");
+
+        // The user keeps shopping in another tab while Stripe Checkout is open.
+        cartService.addToCart(userId, productId, 1);
+        service.applyPaidCheckout(paidData(order, "evt_test_cart_changed", "cs_test_cart_changed"));
+
+        assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
+        var activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE);
+        assertThat(activeCart)
+            .as("The extra unpaid unit must remain accessible for a future checkout")
+            .isPresent();
+        assertThat(activeCart.orElseThrow().getItems().stream()
+            .filter(item -> item.getProduct().getId().equals(productId))
+            .mapToInt(CartItem::getQuantity).sum()).isEqualTo(1);
+    }
+
+    private StripeWebhookData paidData(Order order, String eventId, String sessionId) {
+        return StripeWebhookData.builder().eventId(eventId).sessionId(sessionId)
+            .clientReferenceId(order.getId().toString()).amount(order.getTotal())
+            .currency(order.getCurrency()).build();
+    }
+
+    @Test
+    void orderSnapshotsTheLockedCartRatherThanAnEarlierDetachedCopy() {
+        Cart cart = cart(user(), "10.00", 2);
+        cartService.addToCart(cart.getUser().getId(), cart.getItems().getFirst().getProduct().getId(), 1);
+
+        Order order = service.findOrCreateOrder(cart, UUID.randomUUID());
+
+        assertThat(order.getItems().getFirst().getQuantity()).isEqualTo(3);
+        assertThat(order.getTotal()).isEqualByComparingTo("30.00");
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus())
+            .isEqualTo(CartStatus.CHECKOUT_PENDING);
+    }
+
+    @Test
+    void legacyOrderWithoutCartStillCompletesAndAttachmentCannotUndoPayment() {
+        Cart cart = cart(user(), "10.00", 2);
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(cart, UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_legacy");
+        jdbc.update("UPDATE orders SET cart_id=NULL WHERE id=?", order.getId());
+
+        service.applyPaidCheckout(paidData(order, "evt_test_legacy", "cs_test_legacy"));
+        service.attachPaymentSessionId(order.getId(), "cs_test_legacy");
+        service.applyPaidCheckout(paidData(order, "evt_test_legacy_second", "cs_test_legacy"));
+
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus())
+            .isEqualTo(CartStatus.CHECKOUT_PENDING);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amount", "session", "currency"})
+    void rejectedPaymentMustNotPermanentlyConsumeEvent(String mismatch) {
+        Order order = service.findOrCreateOrder(cart(user(), "10.00", 1), UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
+        var data = StripeWebhookData.builder().eventId("evt_test_mismatch_" + mismatch)
+            .clientReferenceId(order.getId().toString()).sessionId("cs_test_webhook")
+            .amount(new BigDecimal("10.00")).currency("eur").build();
+        switch (mismatch) {
+            case "amount" -> data.setAmount(new BigDecimal("9.99"));
+            case "session" -> data.setSessionId("cs_test_unrelated");
+            case "currency" -> data.setCurrency("usd");
+        }
+        // Response/error policy is covered separately; this assertion checks durable database state.
+        try {
+            service.applyPaidCheckout(data);
+        } catch (RuntimeException expectedRejection) {
+            // A rejection must roll back, rather than commit the claim as successfully processed.
+        }
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_events WHERE event_id=?",
+            Long.class, data.getEventId())).isZero();
+    }
+
+    @Test
+    void webhookArrivingBeforeSessionAttachmentCanSucceedOnRedelivery() {
+        Order order = service.findOrCreateOrder(cart(user(), "10.00", 1), UUID.randomUUID());
+        var data = StripeWebhookData.builder().eventId("evt_test_early_delivery")
+            .clientReferenceId(order.getId().toString()).sessionId("cs_test_webhook")
+            .amount(new BigDecimal("10.00")).currency("eur").build();
+        try {
+            service.applyPaidCheckout(data);
+        } catch (RuntimeException expectedRejection) {
+            // The first delivery cannot yet match a persisted session; it must remain retryable.
+        }
+        service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
+        service.applyPaidCheckout(data);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void missingOrderRollsBackStripeEventClaim() {
+        var data = StripeWebhookData.builder().eventId("evt_test_missing_order")
+            .clientReferenceId(UUID.randomUUID().toString()).build();
+        assertThatThrownBy(() -> service.applyPaidCheckout(data))
+            .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM processed_stripe_events WHERE event_id=?", Long.class, data.getEventId()))
+            .isZero();
     }
 
     @Test
@@ -159,10 +413,16 @@ class OrderServiceIntegrationTest {
     @Test
     void itemValidationFailureRollsBackOrderAndAllItems() {
         Cart cart = cart(user(), "10.00", 1);
-        cart.addItem(CartItem.builder().product(cart.getItems().getFirst().getProduct()).quantity(0).build());
-        assertThatThrownBy(() -> service.findOrCreateOrder(cart, UUID.randomUUID())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            Order order = service.findOrCreateOrder(cart, UUID.randomUUID());
+            OrderItem first = order.getItems().getFirst();
+            order.addItem(OrderItem.builder().product(first.getProduct()).productName(first.getProductName())
+                .unitPrice(first.getUnitPrice()).quantity(0).build());
+            orders.saveAndFlush(order);
+        })).isInstanceOf(RuntimeException.class);
         assertThat(orders.count()).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM order_items", Long.class)).isZero();
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.ACTIVE);
     }
 
     @Test
@@ -178,7 +438,7 @@ class OrderServiceIntegrationTest {
         status(paid, OrderStatus.PAID);
         status(cancelled, OrderStatus.CANCELLED);
         status(otherUsersPaid, OrderStatus.PAID);
-        var history = service.getAllByUserId(first.getId(), PageRequest.of(0, 20));
+        var history = service.getAllOrdersByUserId(first.getId(), PageRequest.of(0, 20));
         assertThat(history.getContent()).extracting(OrderDto::getId).containsExactly(paid.getId());
         assertThat(history.getTotalElements()).isEqualTo(1);
         assertThat(service.getAllOrders(PageRequest.of(0, 20)).getContent()).extracting(OrderDto::getId)
@@ -188,18 +448,18 @@ class OrderServiceIntegrationTest {
     @Test
     void paginationCountsOrdersRatherThanJoinedItemRowsAndBreaksTimestampTies() {
         Cart cart = cart(user(), "10.00", 1);
-        cart.addItem(CartItem.builder().product(cart.getItems().getFirst().getProduct()).quantity(2).build());
         List<UUID> ids = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
-            Order saved = service.findOrCreateOrder(cart, UUID.randomUUID());
+            Order saved = orderWithRepeatedProduct(cart, 2);
             status(saved, OrderStatus.PAID);
             ids.add(saved.getId());
         }
+        //noinspection SqlWithoutWhere
         jdbc.update("UPDATE orders SET created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00'");
         // PostgreSQL UUID order is unsigned byte order, unlike UUID.compareTo for negative high bits.
         ids.sort(Comparator.comparing(UUID::toString).reversed());
-        var first = service.getAllByUserId(cart.getUser().getId(), PageRequest.of(0, 2));
-        var second = service.getAllByUserId(cart.getUser().getId(), PageRequest.of(1, 2));
+        var first = service.getAllOrdersByUserId(cart.getUser().getId(), PageRequest.of(0, 2));
+        var second = service.getAllOrdersByUserId(cart.getUser().getId(), PageRequest.of(1, 2));
         assertThat(first.getContent()).extracting(OrderDto::getId).containsExactlyElementsOf(ids.subList(0, 2));
         assertThat(second.getContent()).extracting(OrderDto::getId).containsExactlyElementsOf(ids.subList(2, 4));
         assertThat(first.getTotalElements()).isEqualTo(5);
@@ -301,7 +561,7 @@ class OrderServiceIntegrationTest {
         var cartService = mock(CartService.class);
         // Both initial order lookups must finish before either is allowed to create an order.
         var barrier = new CyclicBarrier(2);
-        when(cartService.getByUserIdAndStatus(cart.getUser().getId(), CartStatus.ACTIVE)).thenAnswer(call -> {
+        when(cartService.getCartByUserIdAndStatus(cart.getUser().getId(), CartStatus.ACTIVE)).thenAnswer(call -> {
             await(barrier);
             return cart;
         });
@@ -334,6 +594,73 @@ class OrderServiceIntegrationTest {
         assertThat(orders.findAll().getFirst().getPaymentSessionId()).isEqualTo("cs_test_concurrent");
     }
 
+    @Test
+    void sameKeyRetryMustReuseOrderWhenTheOriginalCartHasJustBeenFrozen() throws Exception {
+        Cart originalCart = cart(user(), "24.90", 2);
+        UUID userId = originalCart.getUser().getId();
+        UUID sameIdempotencyKey = UUID.randomUUID();
+        String checkoutUrl = "https://checkout.stripe.test/same-key-retry";
+
+        var retryReachedCartLookup = new CountDownLatch(1);
+        var allowRetryToLoadCart = new CountDownLatch(1);
+        var pauseFirstCartLookup = new AtomicBoolean(true);
+
+        // Keep the real cart/database behavior. This wrapper only controls timing:
+        // pause B AFTER its order lookup returned empty, BEFORE it loads the cart.
+        CartService cartServiceWithControlledTiming = mock(CartService.class,
+            org.mockito.AdditionalAnswers.delegatesTo(cartService));
+        doAnswer(call -> {
+            if (pauseFirstCartLookup.getAndSet(false)) {
+                retryReachedCartLookup.countDown();
+                assertThat(allowRetryToLoadCart.await(10, TimeUnit.SECONDS))
+                    .as("Request A must finish before request B resumes its cart lookup")
+                    .isTrue();
+            }
+            return cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
+        }).when(cartServiceWithControlledTiming).getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
+
+        // Stripe is the only external dependency; no real payment request is sent.
+        var stripe = mock(StripeClient.class, RETURNS_DEEP_STUBS);
+        Session session = new Session();
+        session.setId("cs_test_same_key_retry");
+        session.setUrl(checkoutUrl);
+        when(stripe.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
+            .thenReturn(session);
+        var payment = new StripePaymentService(stripe, cartServiceWithControlledTiming, service);
+        ReflectionTestUtils.setField(payment, "successUrl", "https://shop.example/success");
+        ReflectionTestUtils.setField(payment, "cancelUrl", "https://shop.example/cancel");
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            try {
+                // 1. B finds no order yet, then pauses immediately before loading ACTIVE cart.
+                Future<String> requestB = executor.submit(() -> payment.startCheckout(userId, sameIdempotencyKey));
+                assertThat(retryReachedCartLookup.await(10, TimeUnit.SECONDS))
+                    .as("Request B must have completed its initial empty order lookup")
+                    .isTrue();
+
+                // 2. A uses the SAME key and completes: order saved, cart frozen, session attached.
+                assertThat(payment.startCheckout(userId, sameIdempotencyKey)).isEqualTo(checkoutUrl);
+                assertThat(orders.count()).isEqualTo(1);
+                assertThat(cartRepository.findById(originalCart.getId()).orElseThrow().getStatus())
+                    .isEqualTo(CartStatus.CHECKOUT_PENDING);
+                assertThat(cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE)).isEmpty();
+
+                // 3. B resumes. Its earlier "no order" result is now stale.
+                // Correct: recheck the key and reuse A's order/session.
+                // Current bug: demand an ACTIVE cart and throw "Active cart not found".
+                allowRetryToLoadCart.countDown();
+                assertThatCode(() -> requestB.get(10, TimeUnit.SECONDS))
+                    .as("Same-key retry must reuse A's existing order, even though A froze the cart")
+                    .doesNotThrowAnyException();
+                assertThat(requestB.get()).isEqualTo(checkoutUrl);
+                assertThat(orders.count()).isEqualTo(1);
+            } finally {
+                allowRetryToLoadCart.countDown();
+                executor.shutdownNow();
+            }
+        }
+    }
+
     private User user() {
         return users.saveAndFlush(User.builder().displayName("Test customer").email(UUID.randomUUID() + "@example.com")
             .passwordHash("test-only").role(Role.USER).build());
@@ -345,7 +672,7 @@ class OrderServiceIntegrationTest {
             .category(ProductCategory.TSHIRT).build());
         Cart cart = Cart.builder().user(user).build();
         cart.addItem(CartItem.builder().product(product).quantity(quantity).build());
-        return cart;
+        return cartRepository.saveAndFlush(cart);
     }
 
     private void status(Order order, OrderStatus status) {

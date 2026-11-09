@@ -487,7 +487,7 @@ public class CartServiceTest {
         when(cartRepository.findAllByUserId(userId))
             .thenReturn(List.of(cart));
 
-        List<CartDto> result = cartService.getAllByUserId(userId);
+        List<CartDto> result = cartService.getAllCartsByUserId(userId);
 
         assertThat(result).hasSize(1);
 
@@ -520,7 +520,7 @@ public class CartServiceTest {
         when(cartRepository.findAllByUserId(userId))
             .thenReturn(List.of());
 
-        List<CartDto> result = cartService.getAllByUserId(userId);
+        List<CartDto> result = cartService.getAllCartsByUserId(userId);
 
         assertThat(result).isNotNull();
         assertThat(result).isEmpty();

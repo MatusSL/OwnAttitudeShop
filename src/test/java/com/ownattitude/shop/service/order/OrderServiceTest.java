@@ -3,8 +3,10 @@ package com.ownattitude.shop.service.order;
 import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.OrderStatus;
-import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.OrderRepository;
+import com.ownattitude.shop.service.cart.CartService;
+import com.ownattitude.shop.service.product.ProductService;
+import com.ownattitude.shop.service.stripeevent.StripeEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,7 +21,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -27,6 +28,13 @@ import static org.mockito.Mockito.*;
 class OrderServiceTest {
     @Mock
     private OrderRepository repository;
+    @Mock
+    private StripeEventService stripeEventService;
+    @Mock
+    private CartService cartService;
+    @Mock
+    private ProductService productService;
+
     private OrderService service;
     private final UUID userId = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
@@ -34,7 +42,7 @@ class OrderServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new OrderService(repository);
+        service = new OrderService(repository, cartService, productService, stripeEventService);
         user = User.builder().id(userId).displayName("Customer").build();
     }
 
@@ -47,6 +55,7 @@ class OrderServiceTest {
         cart.addItem(CartItem.builder().product(hoodie).quantity(2).build());
         when(repository.findByUser_IdAndIdempotencyKey(userId, key)).thenReturn(Optional.empty());
         when(repository.save(any(Order.class))).thenAnswer(call -> call.getArgument(0));
+        when(cartService.freezeForCheckout(cart.getId())).thenReturn(cart);
 
         Order saved = service.findOrCreateOrder(cart, key);
 
@@ -86,21 +95,22 @@ class OrderServiceTest {
     @Test
     void attachesSessionToExistingOrder() {
         Order existing = order(UUID.randomUUID());
-        when(repository.findById(existing.getId())).thenReturn(Optional.of(existing));
+        when(repository.findByIdForUpdate(existing.getId())).thenReturn(Optional.of(existing));
         service.attachPaymentSessionId(existing.getId(), "cs_test_123");
         assertThat(existing.getPaymentSessionId()).isEqualTo("cs_test_123");
+        verify(repository).save(existing);
     }
 
     @Test
-    void missingOrderReportsOrderIdAndDoesNotSave() {
-        UUID id = UUID.randomUUID();
-        when(repository.findById(id)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.attachPaymentSessionId(id, "cs_test_123"))
-            .isInstanceOfSatisfying(ResourceNotFoundException.class, ex -> {
-                assertThat(ex.getResourceType()).isEqualTo("order");
-                assertThat(ex.getResourceId()).isEqualTo(id.toString());
-            });
-        verify(repository, never()).save(any());
+    void attachingSessionMustNotResetAnAlreadyPaidOrder() {
+        Order existing = order(UUID.randomUUID());
+        existing.setStatus(OrderStatus.PAID);
+        when(repository.findByIdForUpdate(existing.getId())).thenReturn(Optional.of(existing));
+
+        service.attachPaymentSessionId(existing.getId(), "cs_test_123");
+
+        assertThat(existing.getPaymentSessionId()).isEqualTo("cs_test_123");
+        assertThat(existing.getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
     @Test
@@ -112,7 +122,7 @@ class OrderServiceTest {
             .thenReturn(new PageImpl<>(List.of(first.getId(), second.getId()), pageable, 9));
         when(repository.findAllByIdIn(List.of(first.getId(), second.getId()))).thenReturn(List.of(second, first));
 
-        var page = service.getAllByUserId(userId, pageable);
+        var page = service.getAllOrdersByUserId(userId, pageable);
 
         assertThat(page.getContent()).extracting(OrderDto::getId).containsExactly(first.getId(), second.getId());
         assertThat(page.getNumber()).isEqualTo(1);
@@ -142,7 +152,7 @@ class OrderServiceTest {
         var pageable = PageRequest.of(5, 20);
         when(repository.findOrderIdsByUserIdAndStatus(userId, OrderStatus.PAID, pageable))
             .thenReturn(new PageImpl<>(List.of(), pageable, 53));
-        var page = service.getAllByUserId(userId, pageable);
+        var page = service.getAllOrdersByUserId(userId, pageable);
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getNumber()).isEqualTo(5);
         assertThat(page.getTotalElements()).isEqualTo(53);
@@ -171,7 +181,7 @@ class OrderServiceTest {
         when(repository.findOrderIdsByUserIdAndStatus(userId, OrderStatus.PAID, pageable))
             .thenReturn(new PageImpl<>(List.of(saved.getId()), pageable, 1));
         when(repository.findAllByIdIn(List.of(saved.getId()))).thenReturn(List.of(saved));
-        var dto = service.getAllByUserId(userId, pageable).getContent().getFirst();
+        var dto = service.getAllOrdersByUserId(userId, pageable).getContent().getFirst();
         assertThat(dto.getUserDisplayName()).isEqualTo("Customer");
         assertThat(dto.getItems().getFirst().getId()).isEqualTo(itemId);
         assertThat(dto.getItems().getFirst().getProductId()).isEqualTo(product.getId());

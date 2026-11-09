@@ -3,6 +3,8 @@ package com.ownattitude.shop.service.product;
 import com.ownattitude.shop.dto.ProductDto;
 import com.ownattitude.shop.dto.ProductImageResponse;
 import com.ownattitude.shop.dto.ProductWithCoverDto;
+import com.ownattitude.shop.entity.Order;
+import com.ownattitude.shop.entity.OrderItem;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductCategory;
@@ -12,19 +14,22 @@ import com.ownattitude.shop.model.ProductWithCover;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProductService implements IProductService {
     private final ProductRepository productRepository;
+    private final EntityManager entityManager;
 
     @Value("${api.prefix}")
     private String apiPrefix;
@@ -71,7 +76,6 @@ public class ProductService implements IProductService {
     }
 
     private ProductDto toProductDto(Product product, boolean includeImages) {
-//        ProductDto productDto = new ProductDto();
         ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
             .id(product.getId())
             .images(
@@ -182,5 +186,60 @@ public class ProductService implements IProductService {
     public void deleteProductById(UUID id) {
         productRepository.deleteById(id);
         log.info("Product with id {} successfully deleted", id);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reserveStock(Order order) {
+        Map<UUID, Integer> quantities = new HashMap<>();
+
+        for (OrderItem item : order.getItems()) {
+            if (item.getQuantity() <= 0) {
+                throw new IllegalStateException("Purchased quantity must be positive");
+            }
+
+            quantities.merge(item.getProduct().getId(), item.getQuantity(), Math::addExact);
+        }
+
+        List<Product> products = productRepository.findAllByIdInForUpdate(quantities.keySet());
+        if (products.size() != quantities.size()) {
+            throw new IllegalStateException("An ordered product no longer exists");
+        }
+
+        products.forEach(entityManager::refresh);
+
+        for (Product product : products) {
+            int remainingStock = product.getStock() - quantities.get(product.getId());
+            if (remainingStock < 0) {
+                throw new IllegalStateException("Cannot buy more than stock");
+            }
+
+            product.setStock(remainingStock);
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreStock(Order order) throws IllegalStateException {
+        Map<UUID, Integer> quantities = new HashMap<>();
+
+        for (OrderItem item : order.getItems()) {
+            UUID productId = item.getProduct().getId();
+            quantities.merge(productId, item.getQuantity(), Math::addExact);
+        }
+
+        Set<UUID> productIds = quantities.keySet();
+        List<Product> products = productRepository.findAllByIdInForUpdate(productIds);
+
+        if (products.size() != quantities.size()) {
+            throw new IllegalStateException("An ordered product no longer exists");
+        }
+
+        products.forEach(entityManager::refresh);
+
+        for (Product product : products) {
+            int newStock = product.getStock() + quantities.get(product.getId());
+            product.setStock(newStock);
+        }
     }
 }

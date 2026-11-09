@@ -24,9 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.UUID;
 
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -54,7 +52,7 @@ class OrderControllerTest {
         UUID orderId = UUID.randomUUID();
         var pageable = PageRequest.of(0, 20);
         var orders = List.of(OrderDto.builder().id(orderId).build());
-        when(orderService.getAllByUserId(userId, pageable))
+        when(orderService.getAllOrdersByUserId(userId, pageable))
             .thenReturn(new PageImpl<>(orders, pageable, 53));
 
         mockMvc.perform(get("/api/v1/orders").with(authenticatedUser()))
@@ -66,13 +64,13 @@ class OrderControllerTest {
             .andExpect(jsonPath("$.data.totalElements").value(53))
             .andExpect(jsonPath("$.data.totalPages").value(3));
 
-        verify(orderService).getAllByUserId(userId, pageable);
+        verify(orderService).getAllOrdersByUserId(userId, pageable);
     }
 
     @Test
     void pageBeyondTheEndKeepsTotalCount() throws Exception {
         var pageable = PageRequest.of(3, 20);
-        when(orderService.getAllByUserId(userId, pageable))
+        when(orderService.getAllOrdersByUserId(userId, pageable))
             .thenReturn(new PageImpl<>(List.of(), pageable, 53));
 
         mockMvc.perform(get("/api/v1/orders")
@@ -97,7 +95,7 @@ class OrderControllerTest {
 
     @Test
     void responseStatusExceptionKeepsItsStatusAndReason() throws Exception {
-        when(orderService.getAllByUserId(userId, PageRequest.of(0, 20)))
+        when(orderService.getAllOrdersByUserId(userId, PageRequest.of(0, 20)))
             .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Orders unavailable"));
 
         mockMvc.perform(get("/api/v1/orders").with(authenticatedUser()))
