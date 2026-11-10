@@ -1,21 +1,21 @@
 package com.ownattitude.shop.service.product;
 
 import com.ownattitude.shop.dto.ProductDto;
-import com.ownattitude.shop.dto.ProductWithCoverDto;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
+import com.ownattitude.shop.response.ProductResponse;
+import org.springframework.data.domain.Pageable;
 
-import java.util.List;
 import java.util.UUID;
 
 public interface IProductService {
     ProductDto getProductById(UUID id);
 
-    List<ProductWithCoverDto> getAllProducts();
+    ProductResponse getAllProducts(Pageable pageable);
 
-    List<ProductWithCoverDto> getAllProductsByCategory(ProductCategory category);
+    ProductResponse getAllProductsByCategory(ProductCategory category, Pageable pageable);
 
     UUID addProduct(AddProductRequest requestProduct);
 

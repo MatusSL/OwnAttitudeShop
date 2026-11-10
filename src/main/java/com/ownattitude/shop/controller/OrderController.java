@@ -1,12 +1,10 @@
 package com.ownattitude.shop.controller;
 
-import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.User;
 import com.ownattitude.shop.response.ApiResponse;
 import com.ownattitude.shop.response.OrderResponse;
 import com.ownattitude.shop.service.order.IOrderService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -38,19 +36,7 @@ public class OrderController {
         }
 
         Pageable pageable = PageRequest.of(page, size);
-        Page<OrderDto> orderDtoPage = orderService.getAllOrdersByUserId(user.getId(), pageable);
-
-        OrderResponse data = getOrderResponse(orderDtoPage);
+        OrderResponse data = orderService.getAllOrdersByUserId(user.getId(), pageable);
         return ResponseEntity.ok(new ApiResponse(data, "success"));
-    }
-
-    private static OrderResponse getOrderResponse(Page<OrderDto> orderDtoPage) {
-        return OrderResponse.builder()
-            .content(orderDtoPage.getContent())
-            .page(orderDtoPage.getNumber())
-            .size(orderDtoPage.getSize())
-            .totalElements(orderDtoPage.getTotalElements())
-            .totalPages(orderDtoPage.getTotalPages())
-            .build();
     }
 }

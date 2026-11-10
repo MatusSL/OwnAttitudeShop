@@ -14,15 +14,21 @@ import com.ownattitude.shop.model.ProductWithCover;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
+import com.ownattitude.shop.response.ProductResponse;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -47,21 +53,17 @@ public class ProductService implements IProductService {
     }
 
     @Override
-    public List<ProductWithCoverDto> getAllProducts() {
-        return productRepository
-            .findAllWithCover(ProductImageType.COVER)
-            .stream()
-            .map(this::toProductWithCoverDto)
-            .toList();
+    public ProductResponse getAllProducts(Pageable pageable) {
+        Page<UUID> uuidPage = productRepository.findAllIdsInOrder(pageable);
+        Page<ProductWithCoverDto> sortedPage = getSortedProductDtoPage(pageable, uuidPage);
+        return getProductResponse(sortedPage);
     }
 
     @Override
-    public List<ProductWithCoverDto> getAllProductsByCategory(ProductCategory category) {
-        return productRepository
-            .findAllByCategoryWithCover(category, ProductImageType.COVER)
-            .stream()
-            .map(this::toProductWithCoverDto)
-            .toList();
+    public ProductResponse getAllProductsByCategory(ProductCategory category, Pageable pageable) {
+        Page<UUID> uuidPage = productRepository.findAllIdsInOrderByCategory(category, pageable);
+        Page<ProductWithCoverDto> sortedPage = getSortedProductDtoPage(pageable, uuidPage);
+        return getProductResponse(sortedPage);
     }
 
     @Override
@@ -74,54 +76,6 @@ public class ProductService implements IProductService {
         log.info("Product with id {} successfully added", productId);
         return productId;
     }
-
-    private ProductDto toProductDto(Product product, boolean includeImages) {
-        ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
-            .id(product.getId())
-            .images(
-                product.getImages()
-                    .stream()
-                    .map(this::toImageResponse)
-                    .toList()
-            ).name(product.getName())
-            .price(product.getPrice())
-            .size(product.getSize())
-            .weight(product.getWeight())
-            .stock(product.getStock())
-            .description(product.getDescription())
-            .category(product.getCategory());
-
-        if (includeImages) {
-            productDto.images(
-                product.getImages()
-                    .stream()
-                    .map(this::toImageResponse)
-                    .toList()
-            );
-        }
-
-        return productDto.build();
-    }
-
-    private ProductWithCoverDto toProductWithCoverDto(ProductWithCover productWithCover) {
-        return new ProductWithCoverDto(
-            toProductDto(productWithCover.getProduct(), false),
-            productWithCover.getCover() == null ? null : toImageResponse(productWithCover.getCover())
-        );
-    }
-
-    private ProductImageResponse toImageResponse(ProductImage image) {
-        return new ProductImageResponse(
-            image.getId(),
-            image.getFileName(),
-            image.getFileType(),
-            image.getType(),
-            image.getAltText(),
-            image.getSortOrder(),
-            "%s/products/%s/images/%s/content".formatted(apiPrefix, image.getProduct().getId(), image.getId())
-        );
-    }
-
 
     @Override
     public void replaceProduct(AddProductRequest product, UUID id) {
@@ -171,15 +125,6 @@ public class ProductService implements IProductService {
 
         productRepository.save(oldProduct);
         log.info("Product with id {} successfully patched", id);
-    }
-
-    private Product findProduct(UUID id) {
-        return productRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException(
-                "Product not found",
-                "product",
-                id.toString()
-            ));
     }
 
     @Override
@@ -242,4 +187,87 @@ public class ProductService implements IProductService {
             product.setStock(newStock);
         }
     }
+
+    private static ProductResponse getProductResponse(Page<ProductWithCoverDto> productPage) {
+        return ProductResponse.builder()
+            .content(productPage.getContent())
+            .page(productPage.getNumber())
+            .size(productPage.getSize())
+            .totalElements(productPage.getTotalElements())
+            .totalPages(productPage.getTotalPages())
+            .build();
+    }
+
+
+    private Page<ProductWithCoverDto> getSortedProductDtoPage(Pageable pageable, Page<UUID> uuidPage) {
+        if (uuidPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, uuidPage.getTotalElements());
+        }
+
+        List<ProductWithCover> products = productRepository
+            .findAllByIdInAndCoverType(uuidPage.getContent(), ProductImageType.COVER);
+
+        Map<UUID, ProductWithCover> uuidToProduct = products.stream()
+            .collect(Collectors.toMap(pwc -> pwc.getProduct().getId(), Function.identity()));
+
+        return uuidPage.map(id -> toProductWithCoverDto(uuidToProduct.get(id)));
+    }
+
+    private ProductDto toProductDto(Product product, boolean includeImages) {
+        ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
+            .id(product.getId())
+            .images(
+                product.getImages()
+                    .stream()
+                    .map(this::toImageResponse)
+                    .toList()
+            ).name(product.getName())
+            .price(product.getPrice())
+            .size(product.getSize())
+            .weight(product.getWeight())
+            .stock(product.getStock())
+            .description(product.getDescription())
+            .category(product.getCategory());
+
+        if (includeImages) {
+            productDto.images(
+                product.getImages()
+                    .stream()
+                    .map(this::toImageResponse)
+                    .toList()
+            );
+        }
+
+        return productDto.build();
+    }
+
+    private ProductWithCoverDto toProductWithCoverDto(ProductWithCover productWithCover) {
+        return new ProductWithCoverDto(
+            toProductDto(productWithCover.getProduct(), false),
+            productWithCover.getCover() == null ? null : toImageResponse(productWithCover.getCover())
+        );
+    }
+
+    private ProductImageResponse toImageResponse(ProductImage image) {
+        return new ProductImageResponse(
+            image.getId(),
+            image.getFileName(),
+            image.getFileType(),
+            image.getType(),
+            image.getAltText(),
+            image.getSortOrder(),
+            "%s/products/%s/images/%s/content".formatted(apiPrefix, image.getProduct().getId(), image.getId())
+        );
+    }
+
+
+    private Product findProduct(UUID id) {
+        return productRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Product not found",
+                "product",
+                id.toString()
+            ));
+    }
+
 }

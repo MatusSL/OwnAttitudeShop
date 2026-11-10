@@ -11,6 +11,7 @@ import com.ownattitude.shop.exceptions.OrderVerificationException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
+import com.ownattitude.shop.response.OrderResponse;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.product.ProductService;
 import com.ownattitude.shop.service.stripeevent.StripeEventService;
@@ -155,19 +156,21 @@ public class OrderService implements IOrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<OrderDto> getAllOrders(Pageable pageable) {
+    public OrderResponse getAllOrders(Pageable pageable) {
         Page<UUID> idPage = orderRepository.findAllOrderIds(pageable);
 
-        return getSortedOrderDtoPage(pageable, idPage);
+        Page<OrderDto> sortedPage = getSortedOrderDtoPage(pageable, idPage);
+        return getOrderResponse(sortedPage);
     }
 
 
     @Override
     @Transactional(readOnly = true)
-    public Page<OrderDto> getAllOrdersByUserId(UUID userId, Pageable pageable) {
+    public OrderResponse getAllOrdersByUserId(UUID userId, Pageable pageable) {
         Page<UUID> idPage = orderRepository.findOrderIdsByUserIdAndStatus(userId, OrderStatus.PAID, pageable);
 
-        return getSortedOrderDtoPage(pageable, idPage);
+        Page<OrderDto> sortedPage = getSortedOrderDtoPage(pageable, idPage);
+        return getOrderResponse(sortedPage);
     }
 
     @Override
@@ -180,6 +183,16 @@ public class OrderService implements IOrderService {
     public void restoreStock(Order order) throws IllegalStateException {
         productService.restoreStock(order);
         log.info("Stock successfully restored for orderId={}", order.getId());
+    }
+
+    private static OrderResponse getOrderResponse(Page<OrderDto> orderDtoPage) {
+        return OrderResponse.builder()
+            .content(orderDtoPage.getContent())
+            .page(orderDtoPage.getNumber())
+            .size(orderDtoPage.getSize())
+            .totalElements(orderDtoPage.getTotalElements())
+            .totalPages(orderDtoPage.getTotalPages())
+            .build();
     }
 
 
@@ -258,7 +271,8 @@ public class OrderService implements IOrderService {
 
 
     @NonNull
-    private Page<OrderDto> getSortedOrderDtoPage(Pageable pageable, Page<UUID> uuidPage) {
+    @Override
+    public Page<OrderDto> getSortedOrderDtoPage(Pageable pageable, Page<UUID> uuidPage) {
         if (uuidPage.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, uuidPage.getTotalElements());
         }

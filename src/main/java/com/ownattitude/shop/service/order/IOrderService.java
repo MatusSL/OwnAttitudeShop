@@ -4,6 +4,7 @@ import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.Cart;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.model.StripeWebhookData;
+import com.ownattitude.shop.response.OrderResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -21,9 +22,11 @@ public interface IOrderService {
 
     void attachPaymentSessionId(UUID orderId, String paymentSessionId);
 
-    Page<OrderDto> getAllOrders(Pageable pageable);
+    OrderResponse getAllOrders(Pageable pageable);
 
-    Page<OrderDto> getAllOrdersByUserId(UUID userId, Pageable pageable);
+    OrderResponse getAllOrdersByUserId(UUID userId, Pageable pageable);
+
+    Page<OrderDto> getSortedOrderDtoPage(Pageable pageable, Page<UUID> uuidPage);
 
     void reserveStock(Order order);
 

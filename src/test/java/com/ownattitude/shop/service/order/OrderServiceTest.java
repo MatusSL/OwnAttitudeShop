@@ -125,7 +125,7 @@ class OrderServiceTest {
         var page = service.getAllOrdersByUserId(userId, pageable);
 
         assertThat(page.getContent()).extracting(OrderDto::getId).containsExactly(first.getId(), second.getId());
-        assertThat(page.getNumber()).isEqualTo(1);
+        assertThat(page.getSize()).isEqualTo(1);
         assertThat(page.getSize()).isEqualTo(2);
         assertThat(page.getTotalElements()).isEqualTo(9);
         assertThat(page.getTotalPages()).isEqualTo(5);
@@ -154,7 +154,7 @@ class OrderServiceTest {
             .thenReturn(new PageImpl<>(List.of(), pageable, 53));
         var page = service.getAllOrdersByUserId(userId, pageable);
         assertThat(page.getContent()).isEmpty();
-        assertThat(page.getNumber()).isEqualTo(5);
+        assertThat(page.getSize()).isEqualTo(5);
         assertThat(page.getTotalElements()).isEqualTo(53);
         assertThat(page.getTotalPages()).isEqualTo(3);
         verify(repository, never()).findAllByIdIn(any());

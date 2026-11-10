@@ -5,12 +5,16 @@ import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
 import com.ownattitude.shop.response.ApiResponse;
+import com.ownattitude.shop.response.ProductResponse;
 import com.ownattitude.shop.service.product.IProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.UUID;
@@ -22,13 +26,20 @@ public class ProductController {
     private final IProductService productService;
 
     @GetMapping
-    public ResponseEntity<ApiResponse> getProducts() {
-        var productWithCoverDtos = productService.getAllProducts();
+    public ResponseEntity<ApiResponse> getProducts(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "30") int size
+    ) {
+        if (page < 0 || size <= 0 || size > 30) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "page must be >= 0 and size must be between 1 and 30"
+            );
+        }
 
-        return ResponseEntity.ok(new ApiResponse(
-            productWithCoverDtos,
-            "success"
-        ));
+        Pageable pageable = PageRequest.of(page, size);
+        ProductResponse response = productService.getAllProducts(pageable);
+        return ResponseEntity.ok(new ApiResponse(response, "success"));
     }
 
     @GetMapping("/{id}")
@@ -42,13 +53,21 @@ public class ProductController {
     }
 
     @GetMapping("/category/{category}")
-    public ResponseEntity<ApiResponse> getProductsByCategory(@PathVariable ProductCategory category) {
-        var categoryProductsDto = productService.getAllProductsByCategory(category);
+    public ResponseEntity<ApiResponse> getProductsByCategory(
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "30") int size,
+        @PathVariable ProductCategory category
+    ) {
+        if (page < 0 || size <= 0 || size > 30) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "page must be >= 0 and size must be between 1 and 30"
+            );
+        }
 
-        return ResponseEntity.ok(new ApiResponse(
-            categoryProductsDto,
-            "success"
-        ));
+        Pageable pageable = PageRequest.of(page, size);
+        ProductResponse response = productService.getAllProductsByCategory(category, pageable);
+        return ResponseEntity.ok(new ApiResponse(response, "success"));
     }
 
     @PostMapping

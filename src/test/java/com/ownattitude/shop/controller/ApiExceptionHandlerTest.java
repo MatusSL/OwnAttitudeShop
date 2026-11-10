@@ -37,7 +37,7 @@ class ApiExceptionHandlerTest {
             assertThat(appender.list).hasSize(1);
             var event = appender.list.getFirst();
             assertThat(event.getFormattedMessage()).contains(failure.getMessage());
-            assertThat(event.getFormattedMessage()).contains("stage=session creation", "orderId=" + orderId);
+            assertThat(event.getFormattedMessage()).contains("stage=" + CheckoutStage.SESSION_CREATION, "orderId=" + orderId);
             assertThat(event.getThrowableProxy().getCause().getClassName())
                 .isEqualTo(ApiException.class.getName());
             assertThat(event.getThrowableProxy().getSuppressed()).hasSize(1);

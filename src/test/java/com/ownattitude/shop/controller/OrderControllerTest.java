@@ -3,6 +3,7 @@ package com.ownattitude.shop.controller;
 import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.User;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
+import com.ownattitude.shop.response.OrderResponse;
 import com.ownattitude.shop.service.order.IOrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -11,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -52,8 +52,17 @@ class OrderControllerTest {
         UUID orderId = UUID.randomUUID();
         var pageable = PageRequest.of(0, 20);
         var orders = List.of(OrderDto.builder().id(orderId).build());
+
+        OrderResponse orderResponse = OrderResponse.builder()
+            .content(orders)
+            .page(0)
+            .size(20)
+            .totalElements(53)
+            .totalPages(3)
+            .build();
+
         when(orderService.getAllOrdersByUserId(userId, pageable))
-            .thenReturn(new PageImpl<>(orders, pageable, 53));
+            .thenReturn(orderResponse);
 
         mockMvc.perform(get("/api/v1/orders").with(authenticatedUser()))
             .andExpect(status().isOk())
@@ -70,8 +79,17 @@ class OrderControllerTest {
     @Test
     void pageBeyondTheEndKeepsTotalCount() throws Exception {
         var pageable = PageRequest.of(3, 20);
+
+        OrderResponse orderResponse = OrderResponse.builder()
+            .content(null)
+            .page(3)
+            .size(20)
+            .totalElements(53)
+            .totalPages(3)
+            .build();
+
         when(orderService.getAllOrdersByUserId(userId, pageable))
-            .thenReturn(new PageImpl<>(List.of(), pageable, 53));
+            .thenReturn(orderResponse);
 
         mockMvc.perform(get("/api/v1/orders")
                 .param("page", "3").param("size", "20").with(authenticatedUser()))
