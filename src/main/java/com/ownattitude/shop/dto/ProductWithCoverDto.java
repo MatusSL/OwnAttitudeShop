@@ -7,5 +7,5 @@ import lombok.Data;
 @AllArgsConstructor
 public class ProductWithCoverDto {
     ProductDto product;
-    ProductImageResponse productImage;
+    ProductImageDto productImage;
 }

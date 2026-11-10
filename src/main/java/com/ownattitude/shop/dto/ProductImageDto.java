@@ -8,7 +8,7 @@ import java.util.UUID;
 
 @Data
 @AllArgsConstructor
-public class ProductImageResponse {
+public class ProductImageDto {
     private UUID id;
     private String fileName;
     private String fileType;

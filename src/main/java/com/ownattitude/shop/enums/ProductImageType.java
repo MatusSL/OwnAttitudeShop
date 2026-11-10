@@ -1,6 +1,7 @@
 package com.ownattitude.shop.enums;
 
 public enum ProductImageType {
-    COVER,
+    FRONT_COVER,
+    BACK_COVER,
     GALLERY
 }

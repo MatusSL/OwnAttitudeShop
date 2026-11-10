@@ -3,7 +3,7 @@ package com.ownattitude.shop.repository;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductImageType;
-import com.ownattitude.shop.model.ProductWithCover;
+import com.ownattitude.shop.model.ProductWithCovers;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -24,30 +24,40 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     @Query("SELECT p FROM Product p WHERE p.id IN :product_id ORDER BY p.id")
     List<Product> findAllByIdInForUpdate(@Param("product_id") Collection<UUID> productIds);
 
-    @Query("SELECT p.id FROM Product p ORDER BY p.createdAt DESC, p.id DESC")
-    Page<UUID> findAllIdsInOrder(Pageable pageable);
-
-    @Query("""
-            SELECT new com.ownattitude.shop.model.ProductWithCover(
-                p, image
+    @Query(
+        value = """
+            SELECT new com.ownattitude.shop.model.ProductWithCovers(
+                p, front, back
             )
             FROM Product p
-            LEFT JOIN p.images image
-                ON image.type = :coverType
-            WHERE p.id in :ids
-        """)
-    List<ProductWithCover> findAllByIdInAndCoverType(
-        @Param("ids") Collection<UUID> ids,
-        @Param("coverType") ProductImageType coverType
+                LEFT JOIN p.images front ON front.type = :frontType
+                LEFT JOIN p.images back ON back.type = :backType
+            ORDER BY p.createdAt DESC, p.id DESC
+            """,
+        countQuery = "SELECT COUNT(p) FROM Product p"
+    )
+    Page<ProductWithCovers> findProductWithCoversPage(
+        @Param("frontType") ProductImageType frontType,
+        @Param("backType") ProductImageType backType,
+        Pageable pageable
     );
 
-    @Query("""
-            SELECT p.id
+    @Query(
+        value = """
+            SELECT new com.ownattitude.shop.model.ProductWithCovers(
+                p, front, back
+            )
             FROM Product p
+                LEFT JOIN p.images front ON front.type = :frontType
+                LEFT JOIN p.images back ON back.type = :backType
             WHERE p.category = :category
             ORDER BY p.createdAt DESC, p.id DESC
-        """)
-    Page<UUID> findAllIdsInOrderByCategory(
+            """,
+        countQuery = "SELECT COUNT(p) FROM Product p"
+    )
+    Page<ProductWithCovers> findProductWithCoversPageByCategory(
+        @Param("frontType") ProductImageType frontType,
+        @Param("backType") ProductImageType backType,
         @Param("category") ProductCategory category,
         Pageable pageable
     );

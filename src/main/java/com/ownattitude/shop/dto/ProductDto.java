@@ -14,7 +14,7 @@ import java.util.UUID;
 @Builder
 public class ProductDto {
     private UUID id;
-    private List<ProductImageResponse> images = new ArrayList<>();
+    private List<ProductImageDto> images = new ArrayList<>();
     private String name;
     private BigDecimal price;
     private ProductSize size;

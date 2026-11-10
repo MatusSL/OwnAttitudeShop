@@ -1,6 +1,6 @@
 package com.ownattitude.shop.service.image;
 
-import com.ownattitude.shop.dto.ProductImageResponse;
+import com.ownattitude.shop.dto.ProductImageDto;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductImageType;
@@ -40,7 +40,7 @@ public class ProductImageService implements IProductImageService {
 
     @Override
     @Transactional
-    public ProductImageResponse upload(
+    public ProductImageDto upload(
         UUID productId,
         AddProductImageRequest request,
         MultipartFile file
@@ -55,8 +55,9 @@ public class ProductImageService implements IProductImageService {
                 productId.toString()
             ));
 
-        if (request.getType() == ProductImageType.COVER
-            && productImageRepository.existsByProductIdAndType(productId, ProductImageType.COVER)) {
+        if ((request.getType() == ProductImageType.FRONT_COVER
+            || request.getType() == ProductImageType.BACK_COVER)
+            && productImageRepository.existsByProductIdAndType(productId, request.getType())) {
             throw new ResourceAlreadyExists(
                 "Product already has a cover image",
                 "image",
@@ -148,8 +149,8 @@ public class ProductImageService implements IProductImageService {
         return "products/" + productId + "/images/" + imageId;
     }
 
-    private ProductImageResponse toResponse(ProductImage image) {
-        return new ProductImageResponse(
+    private ProductImageDto toResponse(ProductImage image) {
+        return new ProductImageDto(
             image.getId(),
             image.getFileName(),
             image.getFileType(),

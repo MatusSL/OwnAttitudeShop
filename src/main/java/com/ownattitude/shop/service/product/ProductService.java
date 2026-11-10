@@ -1,8 +1,8 @@
 package com.ownattitude.shop.service.product;
 
 import com.ownattitude.shop.dto.ProductDto;
-import com.ownattitude.shop.dto.ProductImageResponse;
-import com.ownattitude.shop.dto.ProductWithCoverDto;
+import com.ownattitude.shop.dto.ProductImageDto;
+import com.ownattitude.shop.dto.ProductWithCoversDto;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.OrderItem;
 import com.ownattitude.shop.entity.Product;
@@ -10,7 +10,7 @@ import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductImageType;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
-import com.ownattitude.shop.model.ProductWithCover;
+import com.ownattitude.shop.model.ProductWithCovers;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
@@ -20,15 +20,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -54,16 +51,24 @@ public class ProductService implements IProductService {
 
     @Override
     public ProductResponse getAllProducts(Pageable pageable) {
-        Page<UUID> uuidPage = productRepository.findAllIdsInOrder(pageable);
-        Page<ProductWithCoverDto> sortedPage = getSortedProductDtoPage(pageable, uuidPage);
-        return getProductResponse(sortedPage);
+        Page<ProductWithCovers> productsPage = productRepository.findProductWithCoversPage(
+            ProductImageType.FRONT_COVER,
+            ProductImageType.BACK_COVER,
+            pageable
+        );
+
+        return getProductResponse(productsPage);
     }
 
     @Override
     public ProductResponse getAllProductsByCategory(ProductCategory category, Pageable pageable) {
-        Page<UUID> uuidPage = productRepository.findAllIdsInOrderByCategory(category, pageable);
-        Page<ProductWithCoverDto> sortedPage = getSortedProductDtoPage(pageable, uuidPage);
-        return getProductResponse(sortedPage);
+        Page<ProductWithCovers> productsPage = productRepository.findProductWithCoversPageByCategory(
+            ProductImageType.FRONT_COVER,
+            ProductImageType.BACK_COVER,
+            category,
+            pageable
+        );
+        return getProductResponse(productsPage);
     }
 
     @Override
@@ -188,9 +193,14 @@ public class ProductService implements IProductService {
         }
     }
 
-    private static ProductResponse getProductResponse(Page<ProductWithCoverDto> productPage) {
+    private ProductResponse getProductResponse(Page<ProductWithCovers> productPage) {
         return ProductResponse.builder()
-            .content(productPage.getContent())
+            .content(
+                productPage.getContent()
+                    .stream()
+                    .map(this::toProductWithCoversDto)
+                    .toList()
+            )
             .page(productPage.getNumber())
             .size(productPage.getSize())
             .totalElements(productPage.getTotalElements())
@@ -198,20 +208,14 @@ public class ProductService implements IProductService {
             .build();
     }
 
-
-    private Page<ProductWithCoverDto> getSortedProductDtoPage(Pageable pageable, Page<UUID> uuidPage) {
-        if (uuidPage.isEmpty()) {
-            return new PageImpl<>(List.of(), pageable, uuidPage.getTotalElements());
-        }
-
-        List<ProductWithCover> products = productRepository
-            .findAllByIdInAndCoverType(uuidPage.getContent(), ProductImageType.COVER);
-
-        Map<UUID, ProductWithCover> uuidToProduct = products.stream()
-            .collect(Collectors.toMap(pwc -> pwc.getProduct().getId(), Function.identity()));
-
-        return uuidPage.map(id -> toProductWithCoverDto(uuidToProduct.get(id)));
+    private ProductWithCoversDto toProductWithCoversDto(ProductWithCovers product) {
+        return ProductWithCoversDto.builder()
+            .product(toProductDto(product.getProduct(), false))
+            .frontImageDto(toProductImageDto(product.getFrontCover()))
+            .backImageDto(toProductImageDto(product.getBackCover()))
+            .build();
     }
+
 
     private ProductDto toProductDto(Product product, boolean includeImages) {
         ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
@@ -219,7 +223,7 @@ public class ProductService implements IProductService {
             .images(
                 product.getImages()
                     .stream()
-                    .map(this::toImageResponse)
+                    .map(this::toProductImageDto)
                     .toList()
             ).name(product.getName())
             .price(product.getPrice())
@@ -233,7 +237,7 @@ public class ProductService implements IProductService {
             productDto.images(
                 product.getImages()
                     .stream()
-                    .map(this::toImageResponse)
+                    .map(this::toProductImageDto)
                     .toList()
             );
         }
@@ -241,15 +245,8 @@ public class ProductService implements IProductService {
         return productDto.build();
     }
 
-    private ProductWithCoverDto toProductWithCoverDto(ProductWithCover productWithCover) {
-        return new ProductWithCoverDto(
-            toProductDto(productWithCover.getProduct(), false),
-            productWithCover.getCover() == null ? null : toImageResponse(productWithCover.getCover())
-        );
-    }
-
-    private ProductImageResponse toImageResponse(ProductImage image) {
-        return new ProductImageResponse(
+    private ProductImageDto toProductImageDto(ProductImage image) {
+        return new ProductImageDto(
             image.getId(),
             image.getFileName(),
             image.getFileType(),
