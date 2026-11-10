@@ -34,9 +34,10 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             FROM Product p
             LEFT JOIN p.images image
                 ON image.type = :coverType
+            WHERE p.id in :ids
         """)
     List<ProductWithCover> findAllByIdInAndCoverType(
-        Collection<UUID> ids,
+        @Param("ids") Collection<UUID> ids,
         @Param("coverType") ProductImageType coverType
     );
 
