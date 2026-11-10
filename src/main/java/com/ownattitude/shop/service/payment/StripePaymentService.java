@@ -45,20 +45,39 @@ public class StripePaymentService implements IPaymentService {
 
 
     @Override
-    public Session ensureCheckoutSession(Order order) {
+    public Session ensureCheckoutSession(Order order) throws CheckoutException {
+        Session session;
+
         try {
-            Session session = getSession(order);
-            orderService.attachPaymentSessionId(order.getId(), session.getId());
-            return session;
-        } catch (StripeException | IllegalStateException e) {
-            orderService.restoreStock(order);
+            session = getSession(order);
+        } catch (StripeException cause) {
+            var failure = new CheckoutException(
+                "Failed during SESSION_CREATION",
+                CheckoutStage.SESSION_CREATION,
+                order.getId(),
+                cause
+            );
 
-            CheckoutStage stage = e instanceof StripeException
-                ? CheckoutStage.SESSION_CREATION
-                : CheckoutStage.SESSION_ATTACHMENT;
-
-            throw new CheckoutException("Failed during " + stage, stage, order.getId(), e);
+            try {
+                orderService.restoreStock(order);
+            } catch (RuntimeException restorationFailure) {
+                failure.addSuppressed(restorationFailure);
+            }
+            throw failure;
         }
+
+        try {
+            orderService.attachPaymentSessionId(order.getId(), session.getId());
+        } catch (RuntimeException cause) {
+            // The session exists and can accept payment. Keep the reservation for retry.
+            throw new CheckoutException(
+                "Failed during SESSION_ATTACHMENT",
+                CheckoutStage.SESSION_ATTACHMENT,
+                order.getId(),
+                cause
+            );
+        }
+        return session;
     }
 
     @Override
@@ -67,16 +86,7 @@ public class StripePaymentService implements IPaymentService {
 
         Order order = getOrCreateOrder(userId, idempotencyKey);
         Session session = ensureCheckoutSession(order);
-        String redirectUrl = session.getUrl();
-
-        try {
-            session.expire();
-        } catch (StripeException cause) {
-            throw new CheckoutException(
-                "Failed to expire checkout session", CheckoutStage.SESSION_EXPIRATION, order.getId(), cause
-            );
-        }
-        return redirectUrl;
+        return session.getUrl();
     }
 
     private Session getSession(Order order) throws StripeException {
@@ -96,11 +106,8 @@ public class StripePaymentService implements IPaymentService {
     }
 
     private SessionCreateParams getSessionCreateParams(UUID orderId, List<LineItem> lineItems) {
-        long expiresAt = (System.currentTimeMillis() / 1000L) + (30 * 60); // 30 minutes from now
-
         var params = SessionCreateParams.builder()
             .setClientReferenceId(orderId.toString())
-            .setExpiresAt(expiresAt)
             .setMode(Mode.PAYMENT)
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)

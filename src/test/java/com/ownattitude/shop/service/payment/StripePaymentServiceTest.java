@@ -300,7 +300,11 @@ class StripePaymentServiceTest {
         verify(orderService, never()).restoreStock(any());
         assertThat(service.startCheckout(userId, key)).isEqualTo("https://checkout.stripe.test/session");
         var captured = ArgumentCaptor.forClass(SessionCreateParams.class);
-        verify(stripeClient.v1().checkout().sessions(), times(2)).create(captured.capture(), any(RequestOptions.class));
+        var options = ArgumentCaptor.forClass(RequestOptions.class);
+        verify(stripeClient.v1().checkout().sessions(), times(2)).create(captured.capture(), options.capture());
+        assertThat(options.getAllValues()).extracting(RequestOptions::getIdempotencyKey)
+            .containsExactly("checkout: " + order.getId(), "checkout: " + order.getId());
+        assertThat(captured.getAllValues()).allSatisfy(params -> assertThat(params.getExpiresAt()).isNull());
         assertThat(captured.getAllValues().get(0).toMap()).isEqualTo(captured.getAllValues().get(1).toMap());
         verifyNoInteractions(cartService);
     }
@@ -322,7 +326,7 @@ class StripePaymentServiceTest {
     }
 
     @Test
-    void attachmentConflictRestoresStockAndPreservesCause() throws Exception {
+    void attachmentConflictKeepsStockReservedAndPreservesCause() throws Exception {
         existingOrder();
         success();
         var failure = new IllegalStateException("Order already has another session");
@@ -334,7 +338,7 @@ class StripePaymentServiceTest {
                 assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
                 assertThat(exception.getOrderId()).isEqualTo(order.getId());
             });
-        verify(orderService).restoreStock(order);
+        verify(orderService, never()).restoreStock(any());
     }
 
     @Test
@@ -355,18 +359,12 @@ class StripePaymentServiceTest {
     }
 
     @Test
-    void expirationFailurePreservesStripeCauseAndOrderId() throws Exception {
+    void checkoutReturnsUsableSessionWithoutExpiringIt() throws Exception {
         existingOrder();
         Session session = success();
-        var failure = new ApiException("Stripe unavailable", "req_expire", "api_error", 503, null);
-        doThrow(failure).when(session).expire();
-
-        assertThatThrownBy(() -> service.startCheckout(userId, key))
-            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
-                assertThat(exception.getCause()).isSameAs(failure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_EXPIRATION);
-            });
-        verify(orderService, never()).restoreStock(any());
+        assertThat(service.startCheckout(userId, key)).isEqualTo(session.getUrl());
+        verify(session, never()).expire();
+        assertThat(params().getExpiresAt()).isNull();
     }
 
     private void existingOrder() {
