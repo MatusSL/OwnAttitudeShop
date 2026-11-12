@@ -33,7 +33,12 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             JOIN p.images back ON back.type = :backType
         ORDER BY p.createdAt DESC, p.id DESC
         """,
-        countQuery = "SELECT COUNT(p) FROM Product p"
+        countQuery = """
+            SELECT COUNT(p)
+            FROM Product p
+                JOIN p.images front ON front.type = :frontType
+                JOIN p.images back ON back.type = :backType
+            """
     )
     Page<ProductWithCovers> findProductWithCoversPage(
         @Param("frontType") ProductImageType frontType,
@@ -56,6 +61,7 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             FROM Product p
                 JOIN p.images front ON front.type = :frontType
                 JOIN p.images back ON back.type = :backType
+            WHERE p.category = :category
             """
     )
     Page<ProductWithCovers> findProductWithCoversPageByCategory(
