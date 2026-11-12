@@ -97,6 +97,41 @@ class OrderServiceIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
+    @Test
+    void persistsBuyerAndShippingSnapshotWithoutUserOrCart() {
+        Order order = Order.builder()
+            .total(new BigDecimal("25.00"))
+            .currency("eur")
+            .idempotencyKey(UUID.randomUUID())
+            .buyerName("Buyer Name")
+            .buyerEmail("buyer@example.com")
+            .buyerPhone("+421900123456")
+            .shippingName("Recipient Name")
+            .shippingAddressLine1("Main Street 1")
+            .shippingAddressLine2("Apartment 2")
+            .shippingCity("Bratislava")
+            .shippingState("Bratislavsky kraj")
+            .shippingPostalCode("811 01")
+            .shippingCountry("SK")
+            .build();
+
+        UUID id = orders.saveAndFlush(order).getId();
+        Order saved = orders.findById(id).orElseThrow();
+
+        assertThat(saved.getUser()).isNull();
+        assertThat(saved.getCart()).isNull();
+        assertThat(saved.getBuyerName()).isEqualTo("Buyer Name");
+        assertThat(saved.getBuyerEmail()).isEqualTo("buyer@example.com");
+        assertThat(saved.getBuyerPhone()).isEqualTo("+421900123456");
+        assertThat(saved.getShippingName()).isEqualTo("Recipient Name");
+        assertThat(saved.getShippingAddressLine1()).isEqualTo("Main Street 1");
+        assertThat(saved.getShippingAddressLine2()).isEqualTo("Apartment 2");
+        assertThat(saved.getShippingCity()).isEqualTo("Bratislava");
+        assertThat(saved.getShippingState()).isEqualTo("Bratislavsky kraj");
+        assertThat(saved.getShippingPostalCode()).isEqualTo("811 01");
+        assertThat(saved.getShippingCountry()).isEqualTo("SK");
+    }
+
     @SuppressWarnings("SqlWithoutWhere")
     @AfterEach
     void cleanUp() {

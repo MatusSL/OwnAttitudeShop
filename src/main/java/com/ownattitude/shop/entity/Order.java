@@ -32,9 +32,33 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
     private User user;
+
+    private String buyerName;
+
+    @Column(length = 320)
+    private String buyerEmail;
+
+    @Column(length = 50)
+    private String buyerPhone;
+
+    private String shippingRecipientName;
+
+    private String shippingAddressLine1;
+
+    private String shippingAddressLine2;
+
+    private String shippingCity;
+
+    private String shippingState;
+
+    @Column(length = 20)
+    private String shippingPostalCode;
+
+    @Column(length = 2)
+    private String shippingCountry;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cart_id")
