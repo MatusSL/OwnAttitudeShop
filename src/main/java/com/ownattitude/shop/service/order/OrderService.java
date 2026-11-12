@@ -335,7 +335,7 @@ public class OrderService implements IOrderService {
     private OrderDto toDto(Order order) {
         return OrderDto.builder()
             .id(order.getId())
-            .userDisplayName(order.getUser().getDisplayName())
+            .userDisplayName(order.getBuyerName())
             .items(
                 order.getItems()
                     .stream()
