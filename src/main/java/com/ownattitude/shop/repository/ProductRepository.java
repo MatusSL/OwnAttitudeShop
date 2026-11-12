@@ -3,8 +3,10 @@ package com.ownattitude.shop.repository;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductImageType;
-import com.ownattitude.shop.model.ProductWithCover;
+import com.ownattitude.shop.model.ProductWithCovers;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -22,31 +24,54 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     @Query("SELECT p FROM Product p WHERE p.id IN :product_id ORDER BY p.id")
     List<Product> findAllByIdInForUpdate(@Param("product_id") Collection<UUID> productIds);
 
-    @Query("""
-            SELECT new com.ownattitude.shop.model.ProductWithCover (
-                product, image
-            )
-            FROM Product product
-            LEFT JOIN product.images image
-                ON image.type = :coverType
-        """)
-    List<ProductWithCover> findAllWithCover(@Param("coverType") ProductImageType coverType);
+    @Query(value = """
+        SELECT new com.ownattitude.shop.model.ProductWithCovers(
+            p, front, back
+        )
+        FROM Product p
+            JOIN p.images front ON front.type = :frontType
+            JOIN p.images back ON back.type = :backType
+        ORDER BY p.createdAt DESC, p.id DESC
+        """,
+        countQuery = """
+            SELECT COUNT(p)
+            FROM Product p
+                JOIN p.images front ON front.type = :frontType
+                JOIN p.images back ON back.type = :backType
+            """
+    )
+    Page<ProductWithCovers> findProductWithCoversPage(
+        @Param("frontType") ProductImageType frontType,
+        @Param("backType") ProductImageType backType,
+        Pageable pageable
+    );
+
+    @Query(value = """
+        SELECT new com.ownattitude.shop.model.ProductWithCovers(
+            p, front, back
+        )
+        FROM Product p
+            JOIN p.images front ON front.type = :frontType
+            JOIN p.images back ON back.type = :backType
+        WHERE p.category = :category
+        ORDER BY p.createdAt DESC, p.id DESC
+        """,
+        countQuery = """
+            SELECT COUNT(p)
+            FROM Product p
+                JOIN p.images front ON front.type = :frontType
+                JOIN p.images back ON back.type = :backType
+            WHERE p.category = :category
+            """
+    )
+    Page<ProductWithCovers> findProductWithCoversPageByCategory(
+        @Param("frontType") ProductImageType frontType,
+        @Param("backType") ProductImageType backType,
+        @Param("category") ProductCategory category,
+        Pageable pageable
+    );
 
     @EntityGraph(attributePaths = "images")
     @Query("SELECT p FROM Product p WHERE p.id = :product_id")
     Optional<Product> findByIdWithAllImages(@Param("product_id") UUID id);
-
-    @Query("""
-            SELECT new com.ownattitude.shop.model.ProductWithCover(
-                product, image
-            )
-            FROM Product product
-            LEFT JOIN product.images image
-                ON image.type = :coverType
-            WHERE product.category = :category
-        """)
-    List<ProductWithCover> findAllByCategoryWithCover(
-        @Param("category") ProductCategory category,
-        @Param("coverType") ProductImageType coverType
-    );
 }

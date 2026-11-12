@@ -1,6 +1,6 @@
 package com.ownattitude.shop.controller;
 
-import com.ownattitude.shop.dto.ProductImageResponse;
+import com.ownattitude.shop.dto.ProductImageDto;
 import com.ownattitude.shop.request.AddProductImageRequest;
 import com.ownattitude.shop.response.ApiResponse;
 import com.ownattitude.shop.service.image.IProductImageService;
@@ -27,7 +27,7 @@ public class ProductImageController {
         @Valid @RequestPart("metadata") AddProductImageRequest metadata,
         @RequestPart("file") MultipartFile file
     ) {
-        ProductImageResponse image = productImageService.upload(productId, metadata, file);
+        ProductImageDto image = productImageService.upload(productId, metadata, file);
         image.setContentUrl(ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{imageId}/content")
             .buildAndExpand(image.getId())
