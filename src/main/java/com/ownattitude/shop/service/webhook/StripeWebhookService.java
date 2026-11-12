@@ -4,6 +4,7 @@ import com.google.gson.JsonParseException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.exception.SignatureVerificationException;
+import com.stripe.model.Address;
 import com.stripe.model.Event;
 import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
@@ -95,10 +96,27 @@ public class StripeWebhookService implements IWebhookService {
 
     private StripeWebhookData getStripeWebhookData(Event event, Session session) {
         BigDecimal amount = BigDecimal.valueOf(session.getAmountTotal()).movePointLeft(2);
+        var information = session.getCollectedInformation();
+        var customerDetails = session.getCustomerDetails();
+        var shippingDetails = information.getShippingDetails();
+        Address detailsAddress = shippingDetails.getAddress();
         return StripeWebhookData.builder()
             .eventId(event.getId())
             .sessionId(session.getId())
             .clientReferenceId(session.getClientReferenceId())
+
+            .buyerName(customerDetails.getName())
+            .buyerEmail(customerDetails.getEmail())
+            .buyerPhone(customerDetails.getPhone())
+
+            .shippingRecipientName(shippingDetails.getName())
+            .shippingAddressLine1(detailsAddress.getLine1())
+            .shippingAddressLine2(detailsAddress.getLine2())
+            .shippingCity(detailsAddress.getCity())
+            .shippingState(detailsAddress.getState())
+            .shippingCountry(detailsAddress.getCountry())
+            .shippingPostalCode(detailsAddress.getPostalCode())
+
             .amount(amount)
             .currency(session.getCurrency())
             .build();
@@ -151,7 +169,7 @@ public class StripeWebhookService implements IWebhookService {
             event.getType(),
             object.getClass().getSimpleName()
         );
-        
+
         throw new IllegalStateException(
             "Expected Checkout Session for event " + event.getId()
         );
