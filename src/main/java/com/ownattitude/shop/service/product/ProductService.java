@@ -218,14 +218,9 @@ public class ProductService implements IProductService {
 
 
     private ProductDto toProductDto(Product product, boolean includeImages) {
-        ProductDto.ProductDtoBuilder productDto = ProductDto.builder()
+        ProductDto.ProductDtoBuilder productDtoBuilder = ProductDto.builder()
             .id(product.getId())
-            .images(
-                product.getImages()
-                    .stream()
-                    .map(this::toProductImageDto)
-                    .toList()
-            ).name(product.getName())
+            .name(product.getName())
             .price(product.getPrice())
             .size(product.getSize())
             .weight(product.getWeight())
@@ -234,7 +229,7 @@ public class ProductService implements IProductService {
             .category(product.getCategory());
 
         if (includeImages) {
-            productDto.images(
+            productDtoBuilder.images(
                 product.getImages()
                     .stream()
                     .map(this::toProductImageDto)
@@ -242,7 +237,7 @@ public class ProductService implements IProductService {
             );
         }
 
-        return productDto.build();
+        return productDtoBuilder.build();
     }
 
     private ProductImageDto toProductImageDto(ProductImage image) {

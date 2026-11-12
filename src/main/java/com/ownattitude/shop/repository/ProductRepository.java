@@ -24,16 +24,15 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     @Query("SELECT p FROM Product p WHERE p.id IN :product_id ORDER BY p.id")
     List<Product> findAllByIdInForUpdate(@Param("product_id") Collection<UUID> productIds);
 
-    @Query(
-        value = """
-            SELECT new com.ownattitude.shop.model.ProductWithCovers(
-                p, front, back
-            )
-            FROM Product p
-                LEFT JOIN p.images front ON front.type = :frontType
-                LEFT JOIN p.images back ON back.type = :backType
-            ORDER BY p.createdAt DESC, p.id DESC
-            """,
+    @Query(value = """
+        SELECT new com.ownattitude.shop.model.ProductWithCovers(
+            p, front, back
+        )
+        FROM Product p
+            JOIN p.images front ON front.type = :frontType
+            JOIN p.images back ON back.type = :backType
+        ORDER BY p.createdAt DESC, p.id DESC
+        """,
         countQuery = "SELECT COUNT(p) FROM Product p"
     )
     Page<ProductWithCovers> findProductWithCoversPage(
@@ -42,18 +41,22 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
         Pageable pageable
     );
 
-    @Query(
-        value = """
-            SELECT new com.ownattitude.shop.model.ProductWithCovers(
-                p, front, back
-            )
+    @Query(value = """
+        SELECT new com.ownattitude.shop.model.ProductWithCovers(
+            p, front, back
+        )
+        FROM Product p
+            JOIN p.images front ON front.type = :frontType
+            JOIN p.images back ON back.type = :backType
+        WHERE p.category = :category
+        ORDER BY p.createdAt DESC, p.id DESC
+        """,
+        countQuery = """
+            SELECT COUNT(p)
             FROM Product p
-                LEFT JOIN p.images front ON front.type = :frontType
-                LEFT JOIN p.images back ON back.type = :backType
-            WHERE p.category = :category
-            ORDER BY p.createdAt DESC, p.id DESC
-            """,
-        countQuery = "SELECT COUNT(p) FROM Product p"
+                JOIN p.images front ON front.type = :frontType
+                JOIN p.images back ON back.type = :backType
+            """
     )
     Page<ProductWithCovers> findProductWithCoversPageByCategory(
         @Param("frontType") ProductImageType frontType,
@@ -65,5 +68,4 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     @EntityGraph(attributePaths = "images")
     @Query("SELECT p FROM Product p WHERE p.id = :product_id")
     Optional<Product> findByIdWithAllImages(@Param("product_id") UUID id);
-
 }
