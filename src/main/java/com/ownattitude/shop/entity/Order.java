@@ -44,6 +44,7 @@ public class Order {
     @Column(length = 50)
     private String buyerPhone;
 
+    @Column(name = "shipping_name")
     private String shippingRecipientName;
 
     private String shippingAddressLine1;

@@ -22,10 +22,21 @@ public class ApiExceptionHandler {
     @ExceptionHandler(CheckoutException.class)
     ResponseEntity<ApiResponse> handleCheckout(CheckoutException exception) {
         log.error(
-            "Checkout failed, stage={} orderId={} reason={}",
-            exception.getStage(), exception.getOrderId(), exception.getMessage(), exception
+            "Checkout failed, stage={} orderId={} paymentSessionId={} reason={}",
+            exception.getStage(), exception.getOrderId(), exception.getPaymentSessionId(),
+            exception.getMessage(), exception
         );
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to complete checkout");
+    }
+
+    @ExceptionHandler(WebhookException.class)
+    ResponseEntity<ApiResponse> handleWebhook(WebhookException exception) {
+        log.error(
+            "Webhook failed, stage={} eventId={} orderId={} paymentSessionId={} reason={}",
+            exception.getStage(), exception.getEventId(), exception.getOrderId(),
+            exception.getPaymentSessionId(), exception.getMessage(), exception
+        );
+        return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to process webhook");
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

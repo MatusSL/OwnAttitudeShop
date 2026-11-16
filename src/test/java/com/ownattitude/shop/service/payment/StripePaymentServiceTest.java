@@ -296,6 +296,7 @@ class StripePaymentServiceTest {
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
                 assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
+                assertThat(exception.getPaymentSessionId()).isEqualTo("cs_test_saved");
             });
         verify(orderService, never()).restoreStock(any());
         assertThat(service.startCheckout(userId, key)).isEqualTo("https://checkout.stripe.test/session");
@@ -336,6 +337,7 @@ class StripePaymentServiceTest {
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
                 assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
+                assertThat(exception.getPaymentSessionId()).isEqualTo("cs_test_saved");
                 assertThat(exception.getOrderId()).isEqualTo(order.getId());
             });
         verify(orderService, never()).restoreStock(any());

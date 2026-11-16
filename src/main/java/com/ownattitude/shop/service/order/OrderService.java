@@ -6,9 +6,12 @@ import com.ownattitude.shop.entity.Cart;
 import com.ownattitude.shop.entity.CartItem;
 import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.OrderItem;
+import com.ownattitude.shop.enums.CheckoutOutcome;
 import com.ownattitude.shop.enums.OrderStatus;
+import com.ownattitude.shop.enums.WebhookStage;
 import com.ownattitude.shop.exceptions.OrderVerificationException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
 import com.ownattitude.shop.response.OrderResponse;
@@ -45,61 +48,70 @@ public class OrderService implements IOrderService {
 
     @Override
     @Transactional
-    public void applyPaidCheckout(StripeWebhookData data) throws ResourceNotFoundException {
-        log.info("applyPaidCheckout started for data={}", data);
+    public void applyCheckout(StripeWebhookData data, CheckoutOutcome outcome) {
+        log.info("Applying checkout, eventId={}, outcome={}", data.getEventId(), outcome);
 
-        UUID orderId = UUID.fromString(data.getClientReferenceId());
+        WebhookStage stage = WebhookStage.EVENT_CLAIM;
+        UUID orderId = null;
+        try {
+            if (eventAlreadyClaimed(data)) {
+                return;
+            }
 
-        if (eventAlreadyClaimed(data)) {
-            return;
+            stage = WebhookStage.ORDER_LOOKUP;
+            orderId = UUID.fromString(data.getClientReferenceId());
+            Order order = getOrderByIdForUpdate(orderId);
+
+            stage = WebhookStage.ORDER_VERIFICATION;
+            verifyOrderAgainstWebhookData(data, order);
+
+            stage = WebhookStage.CHECKOUT_APPLICATION;
+            switch (outcome) {
+                case PAID -> applyPaidCheckout(order, data);
+                case UNSUCCESSFUL -> applyUnsuccessfulCheckout(order, data);
+            }
+        } catch (RuntimeException cause) {
+            throw new WebhookException("Failed to apply checkout during " + stage, stage, orderId,
+                data.getEventId(), data.getSessionId(), cause);
         }
+    }
 
-        Order order = getOrderByIdForUpdate(orderId);
+    private void applyPaidCheckout(Order order, StripeWebhookData data) {
         OrderStatus orderStatus = order.getStatus();
-
         if (orderStatus == OrderStatus.PAID) {
             return; //Another success event for the same order
         }
 
-        verifyOrderAgainstWebhookData(data, order);
-
         if (orderStatus != OrderStatus.PENDING_PAYMENT) {
-            log.error(
-                "Payment received for unexpected order status: orderId={} status={} eventId={}",
-                order.getId(), orderStatus, data.getEventId()
-            );
             throw new IllegalStateException(
                 "Paid checkout requires payment reconciliation"
             );
         }
 
+        updateOrderWithWebhookData(order, data);
         order.setStatus(OrderStatus.PAID);
         orderRepository.save(order);
 
         cartService.checkoutCart(order.getCart());
-        log.info("Order successfully updated to PAID and saved");
+        log.debug("Successfully applied successful checkout to order={}", order.getId());
     }
 
-    @Override
-    @Transactional
-    public void applyUnsuccessfulCheckout(StripeWebhookData data) {
-        if (eventAlreadyClaimed(data)) {
-            return;
+    private void applyUnsuccessfulCheckout(Order order, StripeWebhookData data) {
+        OrderStatus orderStatus = order.getStatus();
+        if (orderStatus == OrderStatus.CANCELLED) {
+            return; //Another unsuccessful event for this order
         }
 
-        UUID orderId = UUID.fromString(data.getClientReferenceId());
-        Order order = getOrderByIdForUpdate(orderId);
-
-        verifyOrderAgainstWebhookData(data, order);
-
-        if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
-            order.setStatus(OrderStatus.CANCELLED);
-            orderRepository.save(order);
-
-            restoreStock(order);
-            log.info("Order successfully updated to CANCELLED and saved");
+        if (orderStatus != OrderStatus.PENDING_PAYMENT) {
+            throw new IllegalStateException("Unsuccessful checkout requires status reconciliation");
         }
 
+        updateOrderWithWebhookData(order, data);
+        order.setStatus(OrderStatus.CANCELLED);
+        orderRepository.save(order);
+
+        restoreStock(order);
+        log.debug("Successfully applied unsuccessful checkout to order={}", order.getId());
     }
 
     private boolean eventAlreadyClaimed(StripeWebhookData data) {
@@ -109,7 +121,7 @@ public class OrderService implements IOrderService {
             return false;
         }
 
-        log.debug("Skipping duplicated webhook={}", data);
+        log.debug("Skipping duplicated eventId={}", data.getEventId());
         return true;
     }
 
@@ -120,6 +132,22 @@ public class OrderService implements IOrderService {
         Optional<Order> optionalOrder = findByUserIdAndIdempotencyKey(userId, idempotencyKey);
 
         return optionalOrder.orElseGet(() -> createPendingCartOrder(cart, idempotencyKey));
+    }
+
+
+    private void updateOrderWithWebhookData(Order order, StripeWebhookData data) {
+        order.setBuyerName(data.getBuyerName());
+        order.setBuyerPhone(data.getBuyerPhone());
+        order.setBuyerEmail(data.getBuyerEmail());
+
+        order.setShippingRecipientName(data.getShippingRecipientName());
+        order.setShippingAddressLine1(data.getShippingAddressLine1());
+        order.setShippingAddressLine2(data.getShippingAddressLine2());
+
+        order.setShippingCity(data.getShippingCity());
+        order.setShippingState(data.getShippingState());
+        order.setShippingCountry(data.getShippingCountry());
+        order.setShippingPostalCode(data.getShippingPostalCode());
     }
 
 

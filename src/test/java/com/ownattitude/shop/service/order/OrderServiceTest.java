@@ -173,6 +173,7 @@ class OrderServiceTest {
     @Test
     void dtoContainsSnapshotValuesRatherThanCurrentProductValues() {
         Order saved = order(UUID.randomUUID());
+        saved.setBuyerName("Original Buyer");
         Product product = Product.builder().id(UUID.randomUUID()).name("Current name").price(new BigDecimal("99.00")).build();
         UUID itemId = UUID.randomUUID();
         saved.addItem(OrderItem.builder().id(itemId).product(product).productName("Purchased name")
@@ -182,7 +183,7 @@ class OrderServiceTest {
             .thenReturn(new PageImpl<>(List.of(saved.getId()), pageable, 1));
         when(repository.findAllByIdIn(List.of(saved.getId()))).thenReturn(List.of(saved));
         var dto = service.getAllOrdersByUserId(userId, pageable).getContent().getFirst();
-        assertThat(dto.getUserDisplayName()).isEqualTo("Customer");
+        assertThat(dto.getUserDisplayName()).isEqualTo("Original Buyer");
         assertThat(dto.getItems().getFirst().getId()).isEqualTo(itemId);
         assertThat(dto.getItems().getFirst().getProductId()).isEqualTo(product.getId());
         assertThat(dto.getItems().getFirst().getProductName()).isEqualTo("Purchased name");

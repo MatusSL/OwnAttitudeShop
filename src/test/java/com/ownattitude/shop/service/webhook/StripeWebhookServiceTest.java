@@ -3,6 +3,7 @@ package com.ownattitude.shop.service.webhook;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.ownattitude.shop.enums.CheckoutOutcome;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.service.order.OrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,7 +85,7 @@ class StripeWebhookServiceTest {
         service.handleWebhook(body, signature(body));
 
         var captor = ArgumentCaptor.forClass(StripeWebhookData.class);
-        verify(orders).applyUnsuccessfulCheckout(captor.capture());
+        verify(orders).applyCheckout(captor.capture(), eq(CheckoutOutcome.UNSUCCESSFUL));
         assertThat(captor.getValue().getEventId()).isEqualTo("evt_test_unsuccessful");
         assertThat(captor.getValue().getClientReferenceId()).isEqualTo(orderId);
         assertThat(captor.getValue().getSessionId()).isEqualTo("cs_test_webhook");
@@ -211,7 +212,7 @@ class StripeWebhookServiceTest {
     @Test
     void businessFailurePropagatesSoDeliveryIsNotAcknowledged() {
         var failure = new IllegalStateException("Database update failed");
-        doThrow(failure).when(orders).applyPaidCheckout(any());
+        doThrow(failure).when(orders).applyCheckout(any(), eq(CheckoutOutcome.PAID));
         String body = paid(2490);
         assertThatThrownBy(() -> service.handleWebhook(body, signature(body))).isSameAs(failure);
     }
@@ -222,7 +223,7 @@ class StripeWebhookServiceTest {
 
     private StripeWebhookData capturedData() {
         var captor = ArgumentCaptor.forClass(StripeWebhookData.class);
-        verify(orders).applyPaidCheckout(captor.capture());
+        verify(orders).applyCheckout(captor.capture(), eq(CheckoutOutcome.PAID));
         return captor.getValue();
     }
 

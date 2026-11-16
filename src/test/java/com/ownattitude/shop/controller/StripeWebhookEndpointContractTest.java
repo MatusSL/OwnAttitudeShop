@@ -2,6 +2,8 @@ package com.ownattitude.shop.controller;
 
 import com.ownattitude.shop.config.SecurityConfig;
 import com.ownattitude.shop.entity.User;
+import com.ownattitude.shop.enums.WebhookStage;
+import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.service.jwt.JwtService;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
@@ -10,8 +12,6 @@ import com.ownattitude.shop.support.SignedStripeEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -25,17 +25,16 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
-/** Acceptance tests for the proposed webhook controller. These currently expose unfinished wiring.
- * Uses the production SecurityConfig and JWT filter, with a mocked webhook service.
- * Discovers webhook controllers by convention; does not invent a passing controller inside the test.
+/** Endpoint contract with production security and a mocked webhook service.
  */
 @WebMvcTest(
-    useDefaultFilters = false,
-    includeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*Webhook.*Controller"),
+    controllers = StripeWebhookController.class,
     properties = "api.prefix=/api/v1"
 )
 @Import({SecurityConfig.class, JwtAuthentificationFilter.class, ApiExceptionHandler.class})
@@ -73,6 +72,20 @@ class StripeWebhookEndpointContractTest {
     void checkoutStillRequiresCustomerAuthentication() throws Exception {
         mvc.perform(post("/api/v1/checkout").header("Idempotency-Key", UUID.randomUUID()))
             .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void failedWebhookReturnsServerErrorForRedelivery() throws Exception {
+        String payload = payload();
+        String signature = SignedStripeEvent.signature(payload);
+        var failure = new WebhookException("Failed to apply checkout", WebhookStage.CHECKOUT_APPLICATION,
+            UUID.randomUUID(), "evt_test_route", "cs_test_webhook", new IllegalStateException("Database unavailable"));
+        doThrow(failure).when(webhook).handleWebhook(payload, signature);
+
+        mvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON)
+                .content(payload).header("Stripe-Signature", signature))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.message").value("Unable to process webhook"));
     }
 
     private String payload() {

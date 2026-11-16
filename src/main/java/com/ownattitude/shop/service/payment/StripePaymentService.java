@@ -52,7 +52,7 @@ public class StripePaymentService implements IPaymentService {
             session = getSession(order);
         } catch (StripeException cause) {
             var failure = new CheckoutException(
-                "Failed during SESSION_CREATION",
+                "Failed to create checkout session",
                 CheckoutStage.SESSION_CREATION,
                 order.getId(),
                 cause
@@ -71,9 +71,10 @@ public class StripePaymentService implements IPaymentService {
         } catch (RuntimeException cause) {
             // The session exists and can accept payment. Keep the reservation for retry.
             throw new CheckoutException(
-                "Failed during SESSION_ATTACHMENT",
+                "Failed to attach checkout session to order",
                 CheckoutStage.SESSION_ATTACHMENT,
                 order.getId(),
+                session.getId(),
                 cause
             );
         }

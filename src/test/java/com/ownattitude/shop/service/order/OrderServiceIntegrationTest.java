@@ -4,6 +4,7 @@ import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.*;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.*;
 import com.ownattitude.shop.service.cart.CartService;
@@ -106,7 +107,7 @@ class OrderServiceIntegrationTest {
             .buyerName("Buyer Name")
             .buyerEmail("buyer@example.com")
             .buyerPhone("+421900123456")
-            .shippingName("Recipient Name")
+            .shippingRecipientName("Recipient Name")
             .shippingAddressLine1("Main Street 1")
             .shippingAddressLine2("Apartment 2")
             .shippingCity("Bratislava")
@@ -123,7 +124,7 @@ class OrderServiceIntegrationTest {
         assertThat(saved.getBuyerName()).isEqualTo("Buyer Name");
         assertThat(saved.getBuyerEmail()).isEqualTo("buyer@example.com");
         assertThat(saved.getBuyerPhone()).isEqualTo("+421900123456");
-        assertThat(saved.getShippingName()).isEqualTo("Recipient Name");
+        assertThat(saved.getShippingRecipientName()).isEqualTo("Recipient Name");
         assertThat(saved.getShippingAddressLine1()).isEqualTo("Main Street 1");
         assertThat(saved.getShippingAddressLine2()).isEqualTo("Apartment 2");
         assertThat(saved.getShippingCity()).isEqualTo("Bratislava");
@@ -177,7 +178,7 @@ class OrderServiceIntegrationTest {
             .isEqualTo(95);
         service.attachPaymentSessionId(order.getId(), "cs_test_stock_lines");
 
-        service.applyPaidCheckout(paidData(order, "evt_test_stock_lines", "cs_test_stock_lines"));
+        service.applyCheckout(paidData(order, "evt_test_stock_lines", "cs_test_stock_lines"), CheckoutOutcome.PAID);
 
         assertThat(products.findById(productId).orElseThrow().getStock())
             .as("Payment must not deduct the already reserved 5 units again")
@@ -271,7 +272,7 @@ class OrderServiceIntegrationTest {
 
         // The user keeps shopping in another tab while Stripe Checkout is open.
         cartService.addToCart(userId, productId, 1);
-        service.applyPaidCheckout(paidData(order, "evt_test_cart_changed", "cs_test_cart_changed"));
+        service.applyCheckout(paidData(order, "evt_test_cart_changed", "cs_test_cart_changed"), CheckoutOutcome.PAID);
 
         assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
         var activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE);
@@ -310,9 +311,9 @@ class OrderServiceIntegrationTest {
         service.attachPaymentSessionId(order.getId(), "cs_test_legacy");
         jdbc.update("UPDATE orders SET cart_id=NULL WHERE id=?", order.getId());
 
-        service.applyPaidCheckout(paidData(order, "evt_test_legacy", "cs_test_legacy"));
+        service.applyCheckout(paidData(order, "evt_test_legacy", "cs_test_legacy"), CheckoutOutcome.PAID);
         service.attachPaymentSessionId(order.getId(), "cs_test_legacy");
-        service.applyPaidCheckout(paidData(order, "evt_test_legacy_second", "cs_test_legacy"));
+        service.applyCheckout(paidData(order, "evt_test_legacy_second", "cs_test_legacy"), CheckoutOutcome.PAID);
 
         assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
@@ -333,12 +334,9 @@ class OrderServiceIntegrationTest {
             case "session" -> data.setSessionId("cs_test_unrelated");
             case "currency" -> data.setCurrency("usd");
         }
-        // Response/error policy is covered separately; this assertion checks durable database state.
-        try {
-            service.applyPaidCheckout(data);
-        } catch (RuntimeException expectedRejection) {
-            // A rejection must roll back, rather than commit the claim as successfully processed.
-        }
+        assertThatThrownBy(() -> service.applyCheckout(data, CheckoutOutcome.PAID))
+            .isInstanceOfSatisfying(WebhookException.class,
+                failure -> assertThat(failure.getStage()).isEqualTo(WebhookStage.ORDER_VERIFICATION));
         assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_events WHERE event_id=?",
             Long.class, data.getEventId())).isZero();
@@ -350,13 +348,11 @@ class OrderServiceIntegrationTest {
         var data = StripeWebhookData.builder().eventId("evt_test_early_delivery")
             .clientReferenceId(order.getId().toString()).sessionId("cs_test_webhook")
             .amount(new BigDecimal("10.00")).currency("eur").build();
-        try {
-            service.applyPaidCheckout(data);
-        } catch (RuntimeException expectedRejection) {
-            // The first delivery cannot yet match a persisted session; it must remain retryable.
-        }
+        assertThatThrownBy(() -> service.applyCheckout(data, CheckoutOutcome.PAID))
+            .isInstanceOfSatisfying(WebhookException.class,
+                failure -> assertThat(failure.getStage()).isEqualTo(WebhookStage.ORDER_VERIFICATION));
         service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
-        service.applyPaidCheckout(data);
+        service.applyCheckout(data, CheckoutOutcome.PAID);
         assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
@@ -364,8 +360,9 @@ class OrderServiceIntegrationTest {
     void missingOrderRollsBackStripeEventClaim() {
         var data = StripeWebhookData.builder().eventId("evt_test_missing_order")
             .clientReferenceId(UUID.randomUUID().toString()).build();
-        assertThatThrownBy(() -> service.applyPaidCheckout(data))
-            .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.applyCheckout(data, CheckoutOutcome.PAID))
+            .isInstanceOf(WebhookException.class)
+            .hasCauseInstanceOf(ResourceNotFoundException.class);
         assertThat(jdbc.queryForObject(
             "SELECT count(*) FROM processed_stripe_events WHERE event_id=?", Long.class, data.getEventId()))
             .isZero();
