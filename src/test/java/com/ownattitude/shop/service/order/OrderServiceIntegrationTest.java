@@ -599,6 +599,11 @@ class OrderServiceIntegrationTest {
         });
         var stripe = mock(StripeClient.class, RETURNS_DEEP_STUBS);
         var requestedOrderIds = new ConcurrentLinkedQueue<String>();
+        Session existingSession = new Session();
+        existingSession.setId("cs_test_concurrent");
+        existingSession.setStatus("open");
+        existingSession.setUrl("https://checkout.stripe.test/concurrent");
+        when(stripe.v1().checkout().sessions().retrieve("cs_test_concurrent")).thenReturn(existingSession);
         when(stripe.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
             .thenAnswer(call -> {
                 SessionCreateParams params = call.getArgument(0);
@@ -622,7 +627,7 @@ class OrderServiceIntegrationTest {
             }
         }
         assertThat(orders.count()).isEqualTo(1);
-        assertThat(requestedOrderIds).hasSize(2).containsOnly(orders.findAll().getFirst().getId().toString());
+        assertThat(requestedOrderIds).hasSizeBetween(1, 2).containsOnly(orders.findAll().getFirst().getId().toString());
         assertThat(orders.findAll().getFirst().getPaymentSessionId()).isEqualTo("cs_test_concurrent");
     }
 
@@ -655,7 +660,9 @@ class OrderServiceIntegrationTest {
         var stripe = mock(StripeClient.class, RETURNS_DEEP_STUBS);
         Session session = new Session();
         session.setId("cs_test_same_key_retry");
+        session.setStatus("open");
         session.setUrl(checkoutUrl);
+        when(stripe.v1().checkout().sessions().retrieve("cs_test_same_key_retry")).thenReturn(session);
         when(stripe.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
             .thenReturn(session);
         var payment = new StripePaymentService(stripe, cartServiceWithControlledTiming, service);

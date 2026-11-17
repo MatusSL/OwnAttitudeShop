@@ -10,6 +10,7 @@ import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductImageType;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.StockUnavailableException;
 import com.ownattitude.shop.model.ProductWithCovers;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.request.AddProductRequest;
@@ -161,7 +162,7 @@ public class ProductService implements IProductService {
         for (Product product : products) {
             int remainingStock = product.getStock() - quantities.get(product.getId());
             if (remainingStock < 0) {
-                throw new IllegalStateException("Cannot buy more than stock");
+                throw new StockUnavailableException("Cannot buy more than stock");
             }
 
             product.setStock(remainingStock);

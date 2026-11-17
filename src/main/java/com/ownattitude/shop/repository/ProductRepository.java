@@ -21,8 +21,8 @@ import java.util.UUID;
 public interface ProductRepository extends JpaRepository<Product, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT p FROM Product p WHERE p.id IN :product_id ORDER BY p.id")
-    List<Product> findAllByIdInForUpdate(@Param("product_id") Collection<UUID> productIds);
+    @Query("SELECT p FROM Product p WHERE p.id IN :product_ids ORDER BY p.id")
+    List<Product> findAllByIdInForUpdate(@Param("product_ids") Collection<UUID> productIds);
 
     @Query(value = """
         SELECT new com.ownattitude.shop.model.ProductWithCovers(

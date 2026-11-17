@@ -17,6 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
+    @EntityGraph(attributePaths = {"items", "items.product"})
+    Optional<Order> findByUserIsNullAndIdempotencyKey(UUID idempotencyKey);
+
     @Query("""
             SELECT order.id
             FROM Order order

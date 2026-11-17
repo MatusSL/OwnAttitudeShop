@@ -70,6 +70,8 @@ class StripeWebhookEndpointContractTest {
 
     @Test
     void checkoutStillRequiresCustomerAuthentication() throws Exception {
+        org.mockito.Mockito.when(rateLimits.tryConsume(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+            .thenReturn(new com.ownattitude.shop.model.RateLimitResult(true, 0));
         mvc.perform(post("/api/v1/checkout").header("Idempotency-Key", UUID.randomUUID()))
             .andExpect(status().is4xxClientError());
     }

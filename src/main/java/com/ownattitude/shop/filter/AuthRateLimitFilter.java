@@ -65,6 +65,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         String path = request.getServletPath();
+        if (path.isEmpty()) {
+            path = request.getRequestURI().substring(request.getContextPath().length());
+        }
+
+        if (path.equals(apiPrefix + "/checkout") || path.equals(apiPrefix + "/checkout/guest")) {
+            return RateLimitConfig.CHECKOUT;
+        }
 
         if (path.equals(apiPrefix + "/auth/login")) {
             return RateLimitConfig.LOGIN;

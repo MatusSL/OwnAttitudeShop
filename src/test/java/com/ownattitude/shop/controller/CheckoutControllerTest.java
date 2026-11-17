@@ -39,6 +39,8 @@ class CheckoutControllerTest {
     private MockMvc mvc;
     @MockitoBean
     private IPaymentService payments;
+    @MockitoBean
+    private com.ownattitude.shop.service.order.GuestOrderService guestOrders;
     private final UUID userId = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
 
@@ -60,6 +62,15 @@ class CheckoutControllerTest {
         mvc.perform(post("/api/v1/checkout").with(authenticatedUser()).with(csrf()))
             .andExpect(status().isBadRequest());
         verifyNoInteractions(payments);
+    }
+
+    @Test
+    void losingStockRaceReturnsConflict() throws Exception {
+        when(payments.startCheckout(userId, key)).thenThrow(
+            new com.ownattitude.shop.exceptions.StockUnavailableException("Cannot buy more than stock"));
+        mvc.perform(post("/api/v1/checkout").with(authenticatedUser()).with(csrf())
+                .header("Idempotency-Key", key))
+            .andExpect(status().isConflict());
     }
 
     @ParameterizedTest

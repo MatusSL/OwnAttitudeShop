@@ -9,7 +9,8 @@ import java.time.Duration;
 @RequiredArgsConstructor
 public enum RateLimitConfig {
     LOGIN(5, Duration.ofMinutes(1)),
-    SIGN_UP(3, Duration.ofMinutes(10));
+    SIGN_UP(3, Duration.ofMinutes(10)),
+    CHECKOUT(10, Duration.ofMinutes(1));
 
     private final long capacity;
     private final Duration refillPeriod;
