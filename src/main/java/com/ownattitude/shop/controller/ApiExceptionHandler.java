@@ -10,6 +10,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -18,14 +20,34 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    ResponseEntity<ApiResponse> handleInvalidBody(Exception exception) {
+        return response(HttpStatus.BAD_REQUEST, "Invalid request body");
+    }
+
+    @ExceptionHandler(StockUnavailableException.class)
+    ResponseEntity<ApiResponse> handleUnavailableStock(StockUnavailableException exception) {
+        return response(HttpStatus.CONFLICT, exception.getMessage());
+    }
 
     @ExceptionHandler(CheckoutException.class)
     ResponseEntity<ApiResponse> handleCheckout(CheckoutException exception) {
         log.error(
-            "Checkout failed, stage={} orderId={} reason={}",
-            exception.getStage(), exception.getOrderId(), exception.getMessage(), exception
+            "Checkout failed, stage={} orderId={} paymentSessionId={} reason={}",
+            exception.getStage(), exception.getOrderId(), exception.getPaymentSessionId(),
+            exception.getMessage(), exception
         );
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to complete checkout");
+    }
+
+    @ExceptionHandler(WebhookException.class)
+    ResponseEntity<ApiResponse> handleWebhook(WebhookException exception) {
+        log.error(
+            "Webhook failed, stage={} eventId={} orderId={} paymentSessionId={} reason={}",
+            exception.getStage(), exception.getEventId(), exception.getOrderId(),
+            exception.getPaymentSessionId(), exception.getMessage(), exception
+        );
+        return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to process webhook");
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

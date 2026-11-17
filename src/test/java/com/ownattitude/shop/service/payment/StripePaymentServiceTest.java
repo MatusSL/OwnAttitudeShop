@@ -77,6 +77,9 @@ class StripePaymentServiceTest {
         assertThat(params.getSuccessUrl()).isEqualTo("https://shop.example/checkout/success");
         assertThat(params.getCancelUrl()).isEqualTo("https://shop.example/checkout/cancel");
         assertThat(params.getLineItems()).hasSize(1);
+        assertThat(params.getShippingAddressCollection().getAllowedCountries())
+            .containsExactly(SessionCreateParams.ShippingAddressCollection.AllowedCountry.SK);
+        assertThat(params.getPhoneNumberCollection().getEnabled()).isTrue();
         assertThat(params.getLineItems().getFirst().getQuantity()).isEqualTo(2);
         assertThat(params.getLineItems().getFirst().getPriceData().getUnitAmount()).isEqualTo(2490);
         verify(orderService).attachPaymentSessionId(order.getId(), "cs_test_saved");
@@ -89,6 +92,39 @@ class StripePaymentServiceTest {
         service.startCheckout(userId, key);
         verifyNoInteractions(cartService);
         verify(orderService, never()).findOrCreateOrder(any(), any());
+    }
+
+    @Test
+    void attachedSessionIsRetrievedRatherThanCreatedAgain() throws Exception {
+        order.setPaymentSessionId("cs_existing");
+        Session session = new Session();
+        session.setId("cs_existing");
+        session.setStatus("open");
+        session.setUrl("https://checkout.stripe.test/existing");
+        when(stripeClient.v1().checkout().sessions().retrieve("cs_existing")).thenReturn(session);
+        assertThat(service.ensureCheckoutSession(order)).isSameAs(session);
+        verify(stripeClient.v1().checkout().sessions(), never()).create(any(SessionCreateParams.class), any(RequestOptions.class));
+    }
+
+    @Test
+    void oldUnattachedOrderCannotCreateAnotherSessionAfterStripeKeyRetention() {
+        order.setCreatedAt(java.time.Instant.now().minus(java.time.Duration.ofHours(25)));
+        assertThatThrownBy(() -> service.ensureCheckoutSession(order))
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verifyNoInteractions(stripeClient, orderService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"expired", "complete"})
+    void closedSessionCannotBeReplacedByAnotherPayableSession(String status) throws Exception {
+        order.setPaymentSessionId("cs_existing");
+        Session session = new Session();
+        session.setStatus(status);
+        when(stripeClient.v1().checkout().sessions().retrieve("cs_existing")).thenReturn(session);
+        assertThatThrownBy(() -> service.ensureCheckoutSession(order))
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verify(orderService, never()).restoreStock(any());
+        verify(orderService, never()).attachPaymentSessionId(any(), any());
     }
 
     @Test
@@ -296,6 +332,7 @@ class StripePaymentServiceTest {
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
                 assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
+                assertThat(exception.getPaymentSessionId()).isEqualTo("cs_test_saved");
             });
         verify(orderService, never()).restoreStock(any());
         assertThat(service.startCheckout(userId, key)).isEqualTo("https://checkout.stripe.test/session");
@@ -310,7 +347,7 @@ class StripePaymentServiceTest {
     }
 
     @Test
-    void restoresStockAfterFailedPaymentForStripeException() throws Exception {
+    void keepsStockReservedAfterAmbiguousStripeFailure() throws Exception {
         validNewCart();
         when(orderService.findOrCreateOrder(cart, key)).thenReturn(order);
         var failure = new ApiException("Stripe unavailable", "req_test", "api_error", 503, null);
@@ -321,7 +358,7 @@ class StripePaymentServiceTest {
             .isInstanceOf(CheckoutException.class);
 
         verify(orderService).findOrCreateOrder(cart, key);
-        verify(orderService).restoreStock(order);
+        verify(orderService, never()).restoreStock(any());
         verify(orderService, never()).attachPaymentSessionId(any(), any());
     }
 
@@ -336,26 +373,10 @@ class StripePaymentServiceTest {
             .isInstanceOfSatisfying(CheckoutException.class, exception -> {
                 assertThat(exception.getCause()).isSameAs(failure);
                 assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_ATTACHMENT);
+                assertThat(exception.getPaymentSessionId()).isEqualTo("cs_test_saved");
                 assertThat(exception.getOrderId()).isEqualTo(order.getId());
             });
         verify(orderService, never()).restoreStock(any());
-    }
-
-    @Test
-    void restorationFailureDoesNotHideOriginalCheckoutFailure() throws Exception {
-        existingOrder();
-        var paymentFailure = new ApiException("Stripe unavailable", "req_test", "api_error", 503, null);
-        var restorationFailure = new IllegalStateException("Stock restoration failed");
-        when(stripeClient.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
-            .thenThrow(paymentFailure);
-        doThrow(restorationFailure).when(orderService).restoreStock(order);
-
-        assertThatThrownBy(() -> service.startCheckout(userId, key))
-            .isInstanceOfSatisfying(CheckoutException.class, exception -> {
-                assertThat(exception.getCause()).isSameAs(paymentFailure);
-                assertThat(exception.getSuppressed()).containsExactly(restorationFailure);
-                assertThat(exception.getStage()).isEqualTo(CheckoutStage.SESSION_CREATION);
-            });
     }
 
     @Test

@@ -22,9 +22,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -43,6 +47,9 @@ public class StripePaymentService implements IPaymentService {
     @Value("${stripe.cancel-url}")
     private String cancelUrl;
 
+    @Value("${stripe.shipping-countries:SK}")
+    private List<String> shippingCountries = List.of("SK");
+
 
     @Override
     public Session ensureCheckoutSession(Order order) throws CheckoutException {
@@ -51,29 +58,22 @@ public class StripePaymentService implements IPaymentService {
         try {
             session = getSession(order);
         } catch (StripeException cause) {
-            var failure = new CheckoutException(
-                "Failed during SESSION_CREATION",
+            throw new CheckoutException(
+                "Failed to create checkout session",
                 CheckoutStage.SESSION_CREATION,
                 order.getId(),
                 cause
             );
-
-            try {
-                orderService.restoreStock(order);
-            } catch (RuntimeException restorationFailure) {
-                failure.addSuppressed(restorationFailure);
-            }
-            throw failure;
         }
 
         try {
             orderService.attachPaymentSessionId(order.getId(), session.getId());
         } catch (RuntimeException cause) {
-            // The session exists and can accept payment. Keep the reservation for retry.
             throw new CheckoutException(
-                "Failed during SESSION_ATTACHMENT",
+                "Failed to attach checkout session to order",
                 CheckoutStage.SESSION_ATTACHMENT,
                 order.getId(),
+                session.getId(),
                 cause
             );
         }
@@ -90,6 +90,24 @@ public class StripePaymentService implements IPaymentService {
     }
 
     private Session getSession(Order order) throws StripeException {
+        if (order.getPaymentSessionId() != null) {
+            Session existing = stripeClient.v1()
+                .checkout()
+                .sessions()
+                .retrieve(order.getPaymentSessionId());
+
+            if (!existing.getStatus().equals("open")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Checkout session is no longer open");
+            }
+
+            return existing;
+        }
+        // Stripe may prune idempotency keys after 24 hours. An unattached session
+        // may already exist after a timeout: never recreate it beyond that window.
+        if (orderIsExpired(order)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Checkout retry window has expired");
+        }
+
         List<LineItem> lineItems = getLineItems(order);
 
         UUID orderId = order.getId();
@@ -105,6 +123,10 @@ public class StripePaymentService implements IPaymentService {
         return session;
     }
 
+    private static boolean orderIsExpired(Order order) {
+        return order.getCreatedAt() != null && order.getCreatedAt().isBefore(Instant.now().minus(Duration.ofHours(23)));
+    }
+
     private SessionCreateParams getSessionCreateParams(UUID orderId, List<LineItem> lineItems) {
         var params = SessionCreateParams.builder()
             .setClientReferenceId(orderId.toString())
@@ -112,6 +134,11 @@ public class StripePaymentService implements IPaymentService {
             .addAllLineItem(lineItems)
             .setSuccessUrl(successUrl)
             .setCancelUrl(cancelUrl)
+            .setShippingAddressCollection(SessionCreateParams.ShippingAddressCollection.builder()
+                .addAllAllowedCountry(shippingCountries.stream().map(country ->
+                        SessionCreateParams.ShippingAddressCollection.AllowedCountry.valueOf(country.trim()))
+                    .toList()).build())
+            .setPhoneNumberCollection(SessionCreateParams.PhoneNumberCollection.builder().setEnabled(true).build())
             .build();
 
         log.debug("Checkout session parameters prepared, orderId={}", orderId);

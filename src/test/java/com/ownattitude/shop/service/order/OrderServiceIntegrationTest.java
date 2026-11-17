@@ -4,6 +4,7 @@ import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.*;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.*;
 import com.ownattitude.shop.service.cart.CartService;
@@ -97,6 +98,41 @@ class OrderServiceIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
+    @Test
+    void persistsBuyerAndShippingSnapshotWithoutUserOrCart() {
+        Order order = Order.builder()
+            .total(new BigDecimal("25.00"))
+            .currency("eur")
+            .idempotencyKey(UUID.randomUUID())
+            .buyerName("Buyer Name")
+            .buyerEmail("buyer@example.com")
+            .buyerPhone("+421900123456")
+            .shippingRecipientName("Recipient Name")
+            .shippingAddressLine1("Main Street 1")
+            .shippingAddressLine2("Apartment 2")
+            .shippingCity("Bratislava")
+            .shippingState("Bratislavsky kraj")
+            .shippingPostalCode("811 01")
+            .shippingCountry("SK")
+            .build();
+
+        UUID id = orders.saveAndFlush(order).getId();
+        Order saved = orders.findById(id).orElseThrow();
+
+        assertThat(saved.getUser()).isNull();
+        assertThat(saved.getCart()).isNull();
+        assertThat(saved.getBuyerName()).isEqualTo("Buyer Name");
+        assertThat(saved.getBuyerEmail()).isEqualTo("buyer@example.com");
+        assertThat(saved.getBuyerPhone()).isEqualTo("+421900123456");
+        assertThat(saved.getShippingRecipientName()).isEqualTo("Recipient Name");
+        assertThat(saved.getShippingAddressLine1()).isEqualTo("Main Street 1");
+        assertThat(saved.getShippingAddressLine2()).isEqualTo("Apartment 2");
+        assertThat(saved.getShippingCity()).isEqualTo("Bratislava");
+        assertThat(saved.getShippingState()).isEqualTo("Bratislavsky kraj");
+        assertThat(saved.getShippingPostalCode()).isEqualTo("811 01");
+        assertThat(saved.getShippingCountry()).isEqualTo("SK");
+    }
+
     @SuppressWarnings("SqlWithoutWhere")
     @AfterEach
     void cleanUp() {
@@ -142,7 +178,7 @@ class OrderServiceIntegrationTest {
             .isEqualTo(95);
         service.attachPaymentSessionId(order.getId(), "cs_test_stock_lines");
 
-        service.applyPaidCheckout(paidData(order, "evt_test_stock_lines", "cs_test_stock_lines"));
+        service.applyCheckout(paidData(order, "evt_test_stock_lines", "cs_test_stock_lines"), CheckoutOutcome.PAID);
 
         assertThat(products.findById(productId).orElseThrow().getStock())
             .as("Payment must not deduct the already reserved 5 units again")
@@ -236,7 +272,7 @@ class OrderServiceIntegrationTest {
 
         // The user keeps shopping in another tab while Stripe Checkout is open.
         cartService.addToCart(userId, productId, 1);
-        service.applyPaidCheckout(paidData(order, "evt_test_cart_changed", "cs_test_cart_changed"));
+        service.applyCheckout(paidData(order, "evt_test_cart_changed", "cs_test_cart_changed"), CheckoutOutcome.PAID);
 
         assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
         var activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE);
@@ -275,9 +311,9 @@ class OrderServiceIntegrationTest {
         service.attachPaymentSessionId(order.getId(), "cs_test_legacy");
         jdbc.update("UPDATE orders SET cart_id=NULL WHERE id=?", order.getId());
 
-        service.applyPaidCheckout(paidData(order, "evt_test_legacy", "cs_test_legacy"));
+        service.applyCheckout(paidData(order, "evt_test_legacy", "cs_test_legacy"), CheckoutOutcome.PAID);
         service.attachPaymentSessionId(order.getId(), "cs_test_legacy");
-        service.applyPaidCheckout(paidData(order, "evt_test_legacy_second", "cs_test_legacy"));
+        service.applyCheckout(paidData(order, "evt_test_legacy_second", "cs_test_legacy"), CheckoutOutcome.PAID);
 
         assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
@@ -298,12 +334,9 @@ class OrderServiceIntegrationTest {
             case "session" -> data.setSessionId("cs_test_unrelated");
             case "currency" -> data.setCurrency("usd");
         }
-        // Response/error policy is covered separately; this assertion checks durable database state.
-        try {
-            service.applyPaidCheckout(data);
-        } catch (RuntimeException expectedRejection) {
-            // A rejection must roll back, rather than commit the claim as successfully processed.
-        }
+        assertThatThrownBy(() -> service.applyCheckout(data, CheckoutOutcome.PAID))
+            .isInstanceOfSatisfying(WebhookException.class,
+                failure -> assertThat(failure.getStage()).isEqualTo(WebhookStage.ORDER_VERIFICATION));
         assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_events WHERE event_id=?",
             Long.class, data.getEventId())).isZero();
@@ -315,13 +348,11 @@ class OrderServiceIntegrationTest {
         var data = StripeWebhookData.builder().eventId("evt_test_early_delivery")
             .clientReferenceId(order.getId().toString()).sessionId("cs_test_webhook")
             .amount(new BigDecimal("10.00")).currency("eur").build();
-        try {
-            service.applyPaidCheckout(data);
-        } catch (RuntimeException expectedRejection) {
-            // The first delivery cannot yet match a persisted session; it must remain retryable.
-        }
+        assertThatThrownBy(() -> service.applyCheckout(data, CheckoutOutcome.PAID))
+            .isInstanceOfSatisfying(WebhookException.class,
+                failure -> assertThat(failure.getStage()).isEqualTo(WebhookStage.ORDER_VERIFICATION));
         service.attachPaymentSessionId(order.getId(), "cs_test_webhook");
-        service.applyPaidCheckout(data);
+        service.applyCheckout(data, CheckoutOutcome.PAID);
         assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
@@ -329,8 +360,9 @@ class OrderServiceIntegrationTest {
     void missingOrderRollsBackStripeEventClaim() {
         var data = StripeWebhookData.builder().eventId("evt_test_missing_order")
             .clientReferenceId(UUID.randomUUID().toString()).build();
-        assertThatThrownBy(() -> service.applyPaidCheckout(data))
-            .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.applyCheckout(data, CheckoutOutcome.PAID))
+            .isInstanceOf(WebhookException.class)
+            .hasCauseInstanceOf(ResourceNotFoundException.class);
         assertThat(jdbc.queryForObject(
             "SELECT count(*) FROM processed_stripe_events WHERE event_id=?", Long.class, data.getEventId()))
             .isZero();
@@ -567,6 +599,11 @@ class OrderServiceIntegrationTest {
         });
         var stripe = mock(StripeClient.class, RETURNS_DEEP_STUBS);
         var requestedOrderIds = new ConcurrentLinkedQueue<String>();
+        Session existingSession = new Session();
+        existingSession.setId("cs_test_concurrent");
+        existingSession.setStatus("open");
+        existingSession.setUrl("https://checkout.stripe.test/concurrent");
+        when(stripe.v1().checkout().sessions().retrieve("cs_test_concurrent")).thenReturn(existingSession);
         when(stripe.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
             .thenAnswer(call -> {
                 SessionCreateParams params = call.getArgument(0);
@@ -590,7 +627,7 @@ class OrderServiceIntegrationTest {
             }
         }
         assertThat(orders.count()).isEqualTo(1);
-        assertThat(requestedOrderIds).hasSize(2).containsOnly(orders.findAll().getFirst().getId().toString());
+        assertThat(requestedOrderIds).hasSizeBetween(1, 2).containsOnly(orders.findAll().getFirst().getId().toString());
         assertThat(orders.findAll().getFirst().getPaymentSessionId()).isEqualTo("cs_test_concurrent");
     }
 
@@ -623,7 +660,9 @@ class OrderServiceIntegrationTest {
         var stripe = mock(StripeClient.class, RETURNS_DEEP_STUBS);
         Session session = new Session();
         session.setId("cs_test_same_key_retry");
+        session.setStatus("open");
         session.setUrl(checkoutUrl);
+        when(stripe.v1().checkout().sessions().retrieve("cs_test_same_key_retry")).thenReturn(session);
         when(stripe.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
             .thenReturn(session);
         var payment = new StripePaymentService(stripe, cartServiceWithControlledTiming, service);

@@ -55,6 +55,9 @@ public class SecurityConfig {
                 .permitAll()
 
                 // ----- /webhooks/ -----
+                .requestMatchers(HttpMethod.POST, apiPrefix + "/checkout/guest")
+                .permitAll()
+
                 .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe")
                 .permitAll()
 

@@ -1,6 +1,7 @@
 package com.ownattitude.shop.service.webhook;
 
 import com.google.gson.JsonParseException;
+import com.ownattitude.shop.enums.CheckoutOutcome;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.exception.SignatureVerificationException;
@@ -46,26 +47,20 @@ public class StripeWebhookService implements IWebhookService {
         StripeWebhookData data = getStripeWebhookData(event, session);
         log.info("StripeWebhookData extracted from event and session");
 
-
-        String clientRefId = data.getClientReferenceId();
-
         if (isPaymentUnsuccessfulEventType(event)) {
-            log.info("Applying unsuccessful checkout to order={}", clientRefId);
-            orderService.applyUnsuccessfulCheckout(data);
-
-            log.debug("Successfully applied unsuccessful checkout to order={}", clientRefId);
+            orderService.applyCheckout(data, CheckoutOutcome.UNSUCCESSFUL);
             return;
         }
 
         if (!session.getPaymentStatus().equals("paid")) {
-            log.debug("Session payment status does not equal 'paid'");
+            log.debug(
+                "Discarding webhook, payment status != paid, eventId={}, paymentStatus={}",
+                data.getEventId(), session.getPaymentStatus()
+            );
             return;
         }
 
-        log.info("Applying successful checkout to order={}", clientRefId);
-
-        orderService.applyPaidCheckout(data);
-        log.debug("Successfully applied successful checkout to order={}", clientRefId);
+        orderService.applyCheckout(data, CheckoutOutcome.PAID);
     }
 
     private static boolean isUnexpectedEventType(Event event) {
@@ -94,13 +89,39 @@ public class StripeWebhookService implements IWebhookService {
     }
 
     private StripeWebhookData getStripeWebhookData(Event event, Session session) {
-        BigDecimal amount = BigDecimal.valueOf(session.getAmountTotal()).movePointLeft(2);
-        return StripeWebhookData.builder()
+        var builder = StripeWebhookData.builder()
             .eventId(event.getId())
             .sessionId(session.getId())
             .clientReferenceId(session.getClientReferenceId())
-            .amount(amount)
-            .currency(session.getCurrency())
+            .amount(BigDecimal.valueOf(session.getAmountTotal()).movePointLeft(2))
+            .currency(session.getCurrency());
+
+        var customer = session.getCustomerDetails();
+        if (customer != null) {
+            builder.buyerName(customer.getName())
+                .buyerEmail(customer.getEmail())
+                .buyerPhone(customer.getPhone());
+        }
+
+        var information = session.getCollectedInformation();
+        if (information == null || information.getShippingDetails() == null) {
+            return builder.build();
+        }
+
+        var shipping = information.getShippingDetails();
+        builder.shippingRecipientName(shipping.getName());
+
+        var address = shipping.getAddress();
+        if (address == null) {
+            return builder.build();
+        }
+
+        return builder.shippingAddressLine1(address.getLine1())
+            .shippingAddressLine2(address.getLine2())
+            .shippingCity(address.getCity())
+            .shippingState(address.getState())
+            .shippingCountry(address.getCountry())
+            .shippingPostalCode(address.getPostalCode())
             .build();
     }
 
@@ -151,7 +172,7 @@ public class StripeWebhookService implements IWebhookService {
             event.getType(),
             object.getClass().getSimpleName()
         );
-        
+
         throw new IllegalStateException(
             "Expected Checkout Session for event " + event.getId()
         );
