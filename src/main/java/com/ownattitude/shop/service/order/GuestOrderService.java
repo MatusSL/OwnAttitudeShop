@@ -32,7 +32,8 @@ public class GuestOrderService {
     private final EntityManager entityManager;
     private static final int MAX_CHECKOUT_ITEMS = 100;
     private static final int MAX_CHECKOUT_QUANTITY = 999;
-    private static final BigDecimal MAX_CHECKOUT_TOTAL = new BigDecimal("9999999999.99");
+    private static final BigDecimal MIN_CHECKOUT_TOTAL = new BigDecimal("0.50");
+    private static final BigDecimal MAX_CHECKOUT_TOTAL = new BigDecimal("999999.99");
 
     @Transactional
     public Order findOrCreate(GuestCheckoutRequest request, UUID key) throws ResponseStatusException {
@@ -57,10 +58,26 @@ public class GuestOrderService {
 
         for (var product : lockedProducts) {
             Integer requestedQuantity = quantities.get(product.getId());
-            addItemAndReserveStock(order, product, requestedQuantity);
+            addItem(order, product, requestedQuantity);
+        }
+
+        if (!IsOrderTotalValid(order)) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Checkout total must be between EUR 0.50 and EUR 999999.99"
+            );
+        }
+
+        for (var product : lockedProducts) {
+            product.setStock(product.getStock() - quantities.get(product.getId()));
         }
 
         return orderRepository.saveAndFlush(order);
+    }
+
+    private static boolean IsOrderTotalValid(Order order) {
+        return order.getTotal().compareTo(MIN_CHECKOUT_TOTAL) >= 0
+            && order.getTotal().compareTo(MAX_CHECKOUT_TOTAL) <= 0;
     }
 
     private void lockIdempotencyKey(UUID key) {
@@ -81,7 +98,7 @@ public class GuestOrderService {
         return lockedProducts;
     }
 
-    private static void addItemAndReserveStock(Order order, Product product, int requestedQuantity) {
+    private static void addItem(Order order, Product product, int requestedQuantity) {
         if (product.getStock() < requestedQuantity) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Requested quantity exceeds available stock");
         }
@@ -99,19 +116,17 @@ public class GuestOrderService {
 
         order.addItem(orderItem);
         order.setTotal(addItemPriceToOrder(product, order, requestedQuantity));
-
-        if (order.getTotal().compareTo(MAX_CHECKOUT_TOTAL) > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Checkout total exceeds the supported amount");
-        }
-
-        product.setStock(product.getStock() - requestedQuantity);
     }
 
     private static @NonNull BigDecimal addItemPriceToOrder(Product product, Order order, int requestedQuantity) {
         return order.getTotal().add(product.getPrice().multiply(BigDecimal.valueOf(requestedQuantity)));
     }
 
-    private static @NonNull Order verifyExistingOrder(Order order, Map<UUID, Integer> quantities) throws ResponseStatusException {
+    private static Order verifyExistingOrder(Order order, Map<UUID, Integer> quantities) throws ResponseStatusException {
+        if (order == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Verification of null order");
+        }
+        
         Map<UUID, Integer> savedQuantities = order.getItems()
             .stream()
             .collect(Collectors.toMap(
@@ -129,13 +144,13 @@ public class GuestOrderService {
     }
 
     private Map<UUID, Integer> normalize(GuestCheckoutRequest request) {
-        if (isInvalidCheckoutRequest(request)) {
+        if (!isValidCheckoutRequest(request)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Checkout requires between 1 and 100 items");
         }
 
         Map<UUID, Integer> result = new TreeMap<>();
         for (var item : request.items()) {
-            if (isInvalidItem(item)) {
+            if (!isValidItem(item)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid product or quantity");
             }
 
@@ -146,24 +161,33 @@ public class GuestOrderService {
 
             result.put(item.productId(), total);
         }
+
         return result;
     }
 
-    private static boolean isInvalidCheckoutRequest(GuestCheckoutRequest request) {
+    private static boolean isValidCheckoutRequest(GuestCheckoutRequest request) {
         if (request == null) {
-            return true;
+            return false;
         }
 
         var items = request.items();
-        return items == null || items.isEmpty() || items.size() > MAX_CHECKOUT_ITEMS;
+        if (items == null || items.isEmpty()) {
+            return false;
+        }
+
+        return items.size() <= MAX_CHECKOUT_ITEMS;
     }
 
-    private static boolean isInvalidItem(GuestCheckoutRequest.Item item) {
+    private static boolean isValidItem(GuestCheckoutRequest.Item item) {
         if (item == null || item.productId() == null) {
-            return true;
+            return false;
         }
 
         Integer quantity = item.quantity();
-        return quantity == null || quantity < 1 || quantity > MAX_CHECKOUT_QUANTITY;
+        if (quantity == null) {
+            return false;
+        }
+
+        return 1 <= quantity && quantity <= MAX_CHECKOUT_QUANTITY;
     }
 }
