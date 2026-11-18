@@ -242,6 +242,9 @@ public class ProductService implements IProductService {
     }
 
     private ProductImageDto toProductImageDto(ProductImage image) {
+        if (image == null) {
+            return null;
+        }
         return new ProductImageDto(
             image.getId(),
             image.getFileName(),

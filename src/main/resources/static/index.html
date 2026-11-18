@@ -3,32 +3,37 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Own Attitude Shop</title>
+    <meta name="description" content="Own Attitude. Independent streetwear. Find your next everyday essential.">
+    <title>Own Attitude — Wear it your way.</title>
     <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
 </head>
 <body>
-<header class="site-header">
-    <a class="brand" href="/">OWN ATTITUDE</a>
-    <p>Product API playground</p>
-</header>
-
-<main>
-    <section class="hero">
-        <div>
-            <p class="eyebrow">Catalog manager</p>
-            <h1>Build your next drop.</h1>
-            <p class="intro">Add products through the API and see the current catalog instantly.</p>
-        </div>
-        <button id="refreshButton" class="secondary-button" type="button">Refresh products</button>
-    </section>
-
-    <section class="workspace">
-        <aside class="panel form-panel">
-            <div class="section-heading">
-                <p class="eyebrow">New product</p>
-                <h2>Add to catalog</h2>
-            </div>
-
+    <div class="announcement">INDEPENDENT MIND. EVERYDAY UNIFORM.</div>
+    <header class="site-header">
+        <a class="brand" href="/" aria-label="Own Attitude home">OWN<br>ATTITUDE<span>®</span></a>
+        <nav aria-label="Main navigation"><a href="#collection">Shop collection ↗</a><a href="#about">Our attitude</a></nav>
+        <div class="header-actions"><button id="accountButton" class="text-button">Account</button><button id="bagButton" class="bag-button">Bag <span id="bagCount">0</span></button></div>
+    </header>
+    <main>
+        <section class="hero" aria-labelledby="heroTitle">
+            <div class="hero-copy"><p class="eyebrow">OWN ATTITUDE / INDEPENDENT STREETWEAR</p><h1 id="heroTitle">WEAR IT<br>YOUR <em>WAY.</em></h1><p class="hero-description">No rules. No borrowed identity.<br>Just the pieces that feel like you.</p><a class="primary-button" href="#collection">Find your next essential <span>↗</span></a></div>
+            <div class="hero-art" aria-hidden="true"><div class="art-grid"></div><div class="art-word">OWN<br>YOUR<br>SPACE.</div><span class="art-stamp">OA®<br>EST. IN YOUR OWN LANE</span><div class="art-bottom"><span>LESS NOISE. MORE ATTITUDE.</span><span>001 — ∞</span></div></div>
+        </section>
+        <div class="manifesto-strip"><span>BUILT FOR THE EVERYDAY.</span><span>MADE FOR YOUR OWN WAY. ↘</span></div>
+        <section id="collection" class="collection" aria-labelledby="collectionTitle">
+            <div class="section-heading"><div><p class="eyebrow">THE WARDROBE, ON YOUR TERMS</p><h2 id="collectionTitle">The collection<span class="dot">.</span></h2></div><button id="refreshButton" class="text-button">Refresh ↻</button></div>
+            <div class="catalog-toolbar"><div id="categoryFilters" class="filters" role="group" aria-label="Product category"><button data-category="" class="active" aria-pressed="true">All pieces</button><button data-category="TSHIRT" aria-pressed="false">T-shirts</button><button data-category="HOODIE" aria-pressed="false">Hoodies</button><button data-category="SWEATPANTS" aria-pressed="false">Sweatpants</button><button data-category="CAP" aria-pressed="false">Caps</button><button data-category="HAT" aria-pressed="false">Hats</button><button data-category="ACCESSORY" aria-pressed="false">Accessories</button></div><span id="productCount" class="muted">Loading…</span></div>
+            <p id="catalogMessage" class="message" role="status"></p><div id="productGrid" class="product-grid" aria-busy="true"></div>
+            <div class="pagination"><button id="previousPage" class="secondary-button" hidden>← Previous</button><span id="pageLabel"></span><button id="nextPage" class="secondary-button" hidden>Next →</button></div>
+        </section>
+        <section id="about" class="about"><p class="eyebrow">THIS IS OWN ATTITUDE.</p><h2>Good clothes.<br>Zero permission needed.</h2><p>For the ones who do their own thing.<br>Your style doesn't need an explanation.</p><span class="about-mark" aria-hidden="true">↗</span></section>
+    </main>
+    <footer><a class="footer-brand" href="/">OWN ATTITUDE®</a><span>Wear it your way.</span><button id="manageButton" class="text-button">Manage products ↗</button><span>© <span id="year"></span> Own Attitude</span></footer>
+    <dialog id="productDialog" class="product-dialog" aria-labelledby="detailTitle"><button class="close-button" data-close aria-label="Close product details">×</button><div id="productDetail"></div></dialog>
+    <dialog id="bagDialog" class="drawer" aria-labelledby="bagTitle"><div class="dialog-heading"><h2 id="bagTitle">Your bag<span class="dot">.</span></h2><button class="close-button" data-close aria-label="Close bag">×</button></div><p id="bagNote" class="muted"></p><div id="bagItems"></div><div class="bag-summary"><div class="total"><span>Subtotal</span><strong id="bagTotal">€0.00</strong></div><p class="muted">Shipping and final total are shown at checkout.</p><button id="checkoutButton" class="primary-button">Continue to checkout ↗</button><p id="bagMessage" class="message" role="status"></p></div></dialog>
+    <dialog id="accountDialog" aria-labelledby="accountTitle"><div class="dialog-heading"><h2 id="accountTitle">Your account<span class="dot">.</span></h2><button class="close-button" data-close aria-label="Close account">×</button></div><div id="authSection"><div class="auth-tabs"><button id="loginTab" class="active">Sign in</button><button id="signupTab">Create account</button></div><form id="authForm"><label id="nameField" hidden>Name<input name="name" autocomplete="name" maxlength="120"></label><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button id="authSubmit" class="primary-button">Sign in ↗</button></form></div><div id="signedInSection" hidden><p>You’re signed in. Your bag is synced with your account.</p><button id="ordersButton" class="secondary-button">View orders</button><button id="logoutButton" class="text-button">Sign out</button><div id="ordersList"></div><button id="moreOrders" class="secondary-button" hidden>More orders →</button></div><p id="authMessage" class="message" role="status"></p></dialog>
+    <dialog id="manageDialog" class="manage-dialog" aria-labelledby="manageTitle"><div class="dialog-heading"><div><p class="eyebrow">ADMIN WORKSPACE</p><h2 id="manageTitle">Add a new piece.</h2></div><button class="close-button" data-close aria-label="Close product manager">×</button></div><p class="muted">Sign in with an admin account to create products.</p>
             <form id="productForm">
                 <label>
                     Product name
@@ -84,61 +89,14 @@
                     Product images
                     <input id="productImages" name="images" type="file"
                            accept="image/jpeg,image/png,image/webp,image/avif" multiple required>
-                    <span class="field-hint">The first image becomes the cover; the rest become gallery images.</span>
+                    <span class="field-hint">Choose front cover first, back cover second, then gallery images.</span>
                 </label>
                 <div id="imageSelection" class="image-selection" aria-live="polite"></div>
 
                 <button id="submitButton" class="primary-button" type="submit">Add product &amp; images</button>
                 <p id="formMessage" class="message" role="status" aria-live="polite"></p>
             </form>
-        </aside>
-
-        <section class="catalog-panel">
-            <div class="catalog-toolbar">
-                <div class="section-heading">
-                    <p class="eyebrow">Live API data</p>
-                    <h2>Products <span id="productCount" class="count">0</span></h2>
-                </div>
-                <label class="filter-label">
-                    Filter
-                    <select id="categoryFilter">
-                        <option value="">All categories</option>
-                        <option value="TSHIRT">T-shirts</option>
-                        <option value="HOODIE">Hoodies</option>
-                        <option value="SWEATPANTS">Sweatpants</option>
-                        <option value="CAP">Caps</option>
-                        <option value="HAT">Hats</option>
-                        <option value="ACCESSORY">Accessories</option>
-                    </select>
-                </label>
-            </div>
-
-            <p id="catalogMessage" class="message" role="status" aria-live="polite"></p>
-            <div id="productGrid" class="product-grid"></div>
-        </section>
-    </section>
-</main>
-
-<template id="productCardTemplate">
-    <article class="product-card">
-        <div class="product-image-wrap">
-            <img class="product-image" alt="">
-            <div class="image-placeholder">NO IMAGE</div>
-            <span class="category-badge"></span>
-        </div>
-        <div class="product-info">
-            <div>
-                <h3 class="product-name"></h3>
-                <p class="product-description"></p>
-            </div>
-            <div class="product-meta">
-                <strong class="product-price"></strong>
-                <span class="product-stock"></span>
-            </div>
-        </div>
-    </article>
-</template>
-
-<script src="/app.js" defer></script>
+    </dialog>
+    <div id="toast" role="status" class="toast" hidden></div>
 </body>
 </html>

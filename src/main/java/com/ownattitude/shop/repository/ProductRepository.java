@@ -29,15 +29,15 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             p, front, back
         )
         FROM Product p
-            JOIN p.images front ON front.type = :frontType
-            JOIN p.images back ON back.type = :backType
+            LEFT JOIN p.images front ON front.type = :frontType
+            LEFT JOIN p.images back ON back.type = :backType
         ORDER BY p.createdAt DESC, p.id DESC
         """,
         countQuery = """
             SELECT COUNT(p)
             FROM Product p
-                JOIN p.images front ON front.type = :frontType
-                JOIN p.images back ON back.type = :backType
+                LEFT JOIN p.images front ON front.type = :frontType
+                LEFT JOIN p.images back ON back.type = :backType
             """
     )
     Page<ProductWithCovers> findProductWithCoversPage(
@@ -51,16 +51,16 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             p, front, back
         )
         FROM Product p
-            JOIN p.images front ON front.type = :frontType
-            JOIN p.images back ON back.type = :backType
+            LEFT JOIN p.images front ON front.type = :frontType
+            LEFT JOIN p.images back ON back.type = :backType
         WHERE p.category = :category
         ORDER BY p.createdAt DESC, p.id DESC
         """,
         countQuery = """
             SELECT COUNT(p)
             FROM Product p
-                JOIN p.images front ON front.type = :frontType
-                JOIN p.images back ON back.type = :backType
+                LEFT JOIN p.images front ON front.type = :frontType
+                LEFT JOIN p.images back ON back.type = :backType
             WHERE p.category = :category
             """
     )

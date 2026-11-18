@@ -37,6 +37,10 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
 
+                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/styles.css", "/app.js",
+                    "/checkout/success", "/checkout/cancel")
+                .permitAll()
+
                 // ----- /products/ -----
                 .requestMatchers(HttpMethod.GET, "/api/v1/products/**")
                 .permitAll()
