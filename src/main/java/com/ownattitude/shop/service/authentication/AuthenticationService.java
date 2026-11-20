@@ -42,12 +42,7 @@ public class AuthenticationService implements IAuthenticationService {
         User user = (User) authentication.getPrincipal();
 
         if (user == null) {
-            log.error(
-                "Failed to get valid principal for user, email={}",
-                loginRequest.getEmail()
-            );
-
-            throw new RuntimeException("Invalid email or password");
+            throw new IllegalStateException("Authentication returned no user principal");
         }
 
         log.info("User {} successfully logged in", user.getId());
@@ -67,16 +62,11 @@ public class AuthenticationService implements IAuthenticationService {
         try {
             userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
-            log.error(
-                "Failed to save user, id={}, name={}",
-                user.getId(),
-                user.getDisplayName()
-            );
-
             throw new ResourceAlreadyExists(
                 "Email is already used",
                 "user",
-                user.getId().toString()
+                user.getId().toString(),
+                e
             );
         }
 

@@ -126,11 +126,9 @@ public class ProductImageService implements IProductImageService {
 
     private void validate(MultipartFile file) {
         if (file.isEmpty()) {
-            log.warn("Failed to validate because its empty, file: {}", file);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image file must not be empty");
         }
         if (!ALLOWED_CONTENT_TYPES.contains(file.getContentType())) {
-            log.warn("Failed to validate because it is not a valid content type: {}", file.getContentType());
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported image content type " + file.getContentType());
         }
     }

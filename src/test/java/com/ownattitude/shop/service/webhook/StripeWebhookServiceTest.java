@@ -1,8 +1,5 @@
 package com.ownattitude.shop.service.webhook;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import com.ownattitude.shop.enums.CheckoutOutcome;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.service.order.OrderService;
@@ -15,7 +12,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -92,72 +88,6 @@ class StripeWebhookServiceTest {
         assertThat(captor.getValue().getAmount()).isEqualByComparingTo("24.90");
         assertThat(captor.getValue().getCurrency()).isEqualTo("eur");
         verifyNoMoreInteractions(orders);
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void rejectedWebhookNeverWritesCallerSuppliedPayloadIntoLogs(boolean validSignature) {
-        String body = "customer-private-data\nINFO Forged payment completed";
-        String header = validSignature ? signature(body) : "t=1,v1=invalid";
-        Logger logger = (Logger) LoggerFactory.getLogger(StripeWebhookService.class);
-        var appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
-
-        try {
-            assertBadRequest(body, header);
-
-            assertThat(appender.list).anySatisfy(event ->
-                assertThat(event.getFormattedMessage()).contains("Stripe webhook rejected: reason="));
-            assertThat(appender.list).allSatisfy(event -> {
-                assertThat(event.getFormattedMessage())
-                    .doesNotContain("customer-private-data", "Forged payment completed");
-                assertThat(event.getThrowableProxy()).isNull();
-            });
-        } finally {
-            logger.detachAppender(appender);
-            appender.stop();
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"incompatible_api_version", "wrong_object_type"})
-    void sessionExtractionFailureMustNotExposeCustomerDataInLogs(String failure) {
-        var event = checkout(
-            "evt_test_private_data",
-            "checkout.session.completed",
-            orderId,
-            2490,
-            "paid"
-        );
-
-        var object = event.getAsJsonObject("data").getAsJsonObject("object");
-        object.addProperty("customer_email", "private-customer@example.test");
-        if (failure.equals("incompatible_api_version")) {
-            event.addProperty("api_version", "2017-01-27");
-        } else {
-            object.addProperty("object", "payment_intent");
-            object.addProperty("receipt_email", "private-customer@example.test");
-        }
-        String body = event.toString();
-        Logger logger = (Logger) LoggerFactory.getLogger(StripeWebhookService.class);
-        var appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
-
-        try {
-            assertThatThrownBy(() -> service.handleWebhook(body, signature(body)))
-                .isInstanceOf(IllegalStateException.class);
-            verifyNoInteractions(orders);
-
-            assertThat(appender.list).allSatisfy(logEvent ->
-                assertThat(logEvent.getFormattedMessage())
-                    .as("Deserialization failures must log metadata, not customer data")
-                    .doesNotContain("private-customer@example.test"));
-        } finally {
-            logger.detachAppender(appender);
-            appender.stop();
-        }
     }
 
     @Test

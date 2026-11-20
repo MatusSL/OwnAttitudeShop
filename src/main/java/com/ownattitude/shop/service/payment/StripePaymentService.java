@@ -166,11 +166,9 @@ public class StripePaymentService implements IPaymentService {
         try {
             cart = cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
         } catch (ResourceNotFoundException cause) {
-            return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                .orElseThrow(() -> new CheckoutException(
-                    "No active cart or existing checkout order found",
-                    CheckoutStage.ORDER_CREATION, null, cause
-                ));
+            return recoverCheckoutOrder(
+                userId, idempotencyKey, "No active cart or existing checkout order found", cause
+            );
         }
 
         validateCart(cart, userId);
@@ -183,12 +181,15 @@ public class StripePaymentService implements IPaymentService {
                 );
             }
 
-            return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                .orElseThrow(() -> new CheckoutException(
-                    "Checkout order not found after idempotency conflict",
-                    CheckoutStage.ORDER_CREATION, null, cause
-                ));
+            return recoverCheckoutOrder(
+                userId, idempotencyKey, "Checkout order not found after idempotency conflict", cause
+            );
         }
+    }
+
+    private Order recoverCheckoutOrder(UUID userId, UUID idempotencyKey, String message, RuntimeException cause) {
+        return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
+            .orElseThrow(() -> new CheckoutException(message, CheckoutStage.ORDER_CREATION, null, cause));
     }
 
     private boolean isOrderIdempotencyConflict(DataIntegrityViolationException exception) {
@@ -213,11 +214,7 @@ public class StripePaymentService implements IPaymentService {
 
     private static void validateQuantityAndStock(Cart cart, UUID userId) {
         if (cart.getItems().isEmpty()) {
-            log.info(
-                "Checkout rejected because cart is empty, cart={} user={}",
-                cart.getId(), userId
-            );
-            throw new CartException("Cart is empty", userId.toString(), null);
+            throw new CartException("Cart is empty", userId.toString(), null, cart.getId(), null, null);
         }
 
         for (CartItem item : cart.getItems()) {
@@ -225,22 +222,18 @@ public class StripePaymentService implements IPaymentService {
             int productStock = item.getProduct().getStock();
 
             if (itemQuantity <= 0) {
-                log.error(
-                    "Cart item quantity must be positive, cart={} product={} quantity={}",
-                    cart.getId(), item.getProduct().getId(), itemQuantity
+                throw new CartException(
+                    "Cart item quantity must be greater than zero",
+                    userId.toString(), item.getProduct().getId().toString(),
+                    cart.getId(), itemQuantity, null
                 );
-                throw new CartException("Cart item quantity must be greater than zero",
-                    userId.toString(), item.getProduct().getId().toString());
             }
 
             if (itemQuantity > productStock) {
-                log.info(
-                    "Checkout rejected due to insufficient stock, cart={} product={} quantity={} stock={}",
-                    cart.getId(), item.getProduct().getId(), itemQuantity, productStock
-                );
                 throw new CartException(
                     "Requested quantity exceeds available stock",
-                    userId.toString(), item.getProduct().getId().toString()
+                    userId.toString(), item.getProduct().getId().toString(),
+                    cart.getId(), itemQuantity, productStock
                 );
             }
         }
@@ -254,7 +247,7 @@ public class StripePaymentService implements IPaymentService {
             if (price.signum() <= 0) {
                 throw new CartException(
                     "Product price must be greater than zero",
-                    userId.toString(), product.getId().toString()
+                    userId.toString(), product.getId().toString(), cart.getId(), null, null
                 );
             }
 

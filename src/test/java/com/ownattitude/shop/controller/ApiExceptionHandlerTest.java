@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,7 +34,7 @@ class ApiExceptionHandlerTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            var response = new ApiExceptionHandler().handleCheckout(failure);
+            var response = new ApiExceptionHandler(Optional.empty()).handleCheckout(failure);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
             assertThat(response.getBody().getMessage()).isEqualTo("Unable to complete checkout");
@@ -63,7 +64,7 @@ class ApiExceptionHandlerTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            var response = new ApiExceptionHandler().handleWebhook(failure);
+            var response = new ApiExceptionHandler(Optional.empty()).handleWebhook(failure);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
             assertThat(response.getBody().getMessage()).isEqualTo("Unable to process webhook");
