@@ -2,6 +2,7 @@ package com.ownattitude.shop.service.webhook;
 
 import com.google.gson.JsonParseException;
 import com.ownattitude.shop.enums.CheckoutOutcome;
+import com.ownattitude.shop.exceptions.WebhookSessionException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.exception.SignatureVerificationException;
@@ -30,8 +31,6 @@ public class StripeWebhookService implements IWebhookService {
 
     @Override
     public void handleWebhook(String payload, String signature) {
-        log.info("handleWebhook started");
-
         Event event = constructEvent(payload, signature);
 
         if (isUnexpectedEventType(event)) {
@@ -45,7 +44,6 @@ public class StripeWebhookService implements IWebhookService {
         Session session = extractSession(event);
 
         StripeWebhookData data = getStripeWebhookData(event, session);
-        log.info("StripeWebhookData extracted from event and session");
 
         if (isPaymentUnsuccessfulEventType(event)) {
             orderService.applyCheckout(data, CheckoutOutcome.UNSUCCESSFUL);
@@ -127,54 +125,28 @@ public class StripeWebhookService implements IWebhookService {
 
     private Event constructEvent(String payload, String signature) throws ResponseStatusException {
         try {
-            Event event = Webhook.constructEvent(payload, signature, stripeSecret);
-
-            log.info("StripeEvent constructed successfully");
-            return event;
-
+            return Webhook.constructEvent(payload, signature, stripeSecret);
         } catch (SignatureVerificationException | JsonParseException e) {
-            log.error(
-                "Stripe webhook rejected: reason={}",
-                e.getClass().getSimpleName()
-            );
-
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Invalid Stripe webhook", e
             );
         }
     }
 
-    private Session extractSession(Event event) throws IllegalStateException {
+    private Session extractSession(Event event) {
         StripeObject object = event.getDataObjectDeserializer()
             .getObject()
-            .orElseThrow(() -> {
-
-                log.error(
-                    "Cannot deserialize Stripe event: eventId={} type={} apiVersion={}",
-                    event.getId(),
-                    event.getType(),
-                    event.getApiVersion()
-                );
-
-                return new IllegalStateException(
-                    "Cannot deserialize Stripe event " + event.getId()
-                );
-            });
+            .orElseThrow(() -> new WebhookSessionException(
+                "Cannot deserialize Stripe event", event.getId(), event.getType(), event.getApiVersion(), null
+            ));
 
         if (object instanceof Session session) {
-            log.info("Successfully extracted Session from StripEvent");
             return session;
         }
 
-        log.error(
-            "Expected Checkout Session: eventId={} type={} actualClass={}",
-            event.getId(),
-            event.getType(),
+        throw new WebhookSessionException(
+            "Expected Checkout Session", event.getId(), event.getType(), event.getApiVersion(),
             object.getClass().getSimpleName()
-        );
-
-        throw new IllegalStateException(
-            "Expected Checkout Session for event " + event.getId()
         );
     }
 }

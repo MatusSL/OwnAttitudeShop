@@ -213,11 +213,7 @@ public class StripePaymentService implements IPaymentService {
 
     private static void validateQuantityAndStock(Cart cart, UUID userId) {
         if (cart.getItems().isEmpty()) {
-            log.info(
-                "Checkout rejected because cart is empty, cart={} user={}",
-                cart.getId(), userId
-            );
-            throw new CartException("Cart is empty", userId.toString(), null);
+            throw new CartException("Cart is empty", userId.toString(), null, cart.getId(), null, null);
         }
 
         for (CartItem item : cart.getItems()) {
@@ -225,22 +221,14 @@ public class StripePaymentService implements IPaymentService {
             int productStock = item.getProduct().getStock();
 
             if (itemQuantity <= 0) {
-                log.error(
-                    "Cart item quantity must be positive, cart={} product={} quantity={}",
-                    cart.getId(), item.getProduct().getId(), itemQuantity
-                );
                 throw new CartException("Cart item quantity must be greater than zero",
-                    userId.toString(), item.getProduct().getId().toString());
+                    userId.toString(), item.getProduct().getId().toString(), cart.getId(), itemQuantity, null);
             }
 
             if (itemQuantity > productStock) {
-                log.info(
-                    "Checkout rejected due to insufficient stock, cart={} product={} quantity={} stock={}",
-                    cart.getId(), item.getProduct().getId(), itemQuantity, productStock
-                );
                 throw new CartException(
                     "Requested quantity exceeds available stock",
-                    userId.toString(), item.getProduct().getId().toString()
+                    userId.toString(), item.getProduct().getId().toString(), cart.getId(), itemQuantity, productStock
                 );
             }
         }
@@ -254,7 +242,7 @@ public class StripePaymentService implements IPaymentService {
             if (price.signum() <= 0) {
                 throw new CartException(
                     "Product price must be greater than zero",
-                    userId.toString(), product.getId().toString()
+                    userId.toString(), product.getId().toString(), cart.getId(), null, null
                 );
             }
 

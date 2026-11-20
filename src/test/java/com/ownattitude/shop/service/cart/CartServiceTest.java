@@ -353,8 +353,12 @@ public class CartServiceTest {
         assertThatThrownBy(() ->
             cartService.addToCart(userId, productId, 6)
         )
-            .isInstanceOf(CartException.class)
-            .hasMessage("Cannot buy more than stock");
+            .isInstanceOfSatisfying(CartException.class, exception -> {
+                assertThat(exception).hasMessage("Cannot buy more than stock");
+                assertThat(exception.getCartId()).isEqualTo(cartId);
+                assertThat(exception.getRequestedQuantity()).isEqualTo(11);
+                assertThat(exception.getAvailableStock()).isEqualTo(10);
+            });
 
         assertThat(cart.getItems()).hasSize(1);
         assertThat(cart.getItems().getFirst().getQuantity()).isEqualTo(5);

@@ -8,7 +8,11 @@ public class ResourceAlreadyExists extends RuntimeException {
     private final String resourceId;
 
     public ResourceAlreadyExists(String message, String type, String id) {
-        super(message);
+        this(message, type, id, null);
+    }
+
+    public ResourceAlreadyExists(String message, String type, String id, Throwable cause) {
+        super(message, cause);
         this.resourceType = type;
         this.resourceId = id;
     }

@@ -49,12 +49,10 @@ public class OrderService implements IOrderService {
     @Override
     @Transactional
     public void applyCheckout(StripeWebhookData data, CheckoutOutcome outcome) {
-        log.info("Applying checkout, eventId={}, outcome={}", data.getEventId(), outcome);
-
         WebhookStage stage = WebhookStage.EVENT_CLAIM;
         UUID orderId = null;
         try {
-            if (eventAlreadyClaimed(data)) {
+            if (!stripeEventService.claimEvent(data.getEventId())) {
                 return;
             }
 
@@ -113,18 +111,6 @@ public class OrderService implements IOrderService {
         restoreStock(order);
         log.debug("Successfully applied unsuccessful checkout to order={}", order.getId());
     }
-
-    private boolean eventAlreadyClaimed(StripeWebhookData data) {
-        boolean claimed = stripeEventService.claimEvent(data.getEventId());
-
-        if (claimed) {
-            return false;
-        }
-
-        log.debug("Skipping duplicated eventId={}", data.getEventId());
-        return true;
-    }
-
 
     @Transactional
     public Order findOrCreateOrder(Cart cart, UUID idempotencyKey) {
@@ -237,8 +223,6 @@ public class OrderService implements IOrderService {
 
     private void verifyOrderAgainstWebhookData(StripeWebhookData data, Order order) throws OrderVerificationException {
         if (data == null || order == null) {
-            log.error("Order verification failed: missing webhook data or order");
-
             String missingInput = data == null ? "webhookData" : "order";
             throw new OrderVerificationException(
                 "Missing required input", missingInput, "non-null", null
@@ -246,33 +230,18 @@ public class OrderService implements IOrderService {
         }
 
         if (!verifyOrderPrice(data, order)) {
-            log.error(
-                "Order amount mismatch: orderId={} eventId={} expected={} actual={}",
-                order.getId(), data.getEventId(),
-                order.getTotal(), data.getAmount()
-            );
             throw new OrderVerificationException(
                 "Order amount mismatch", "amount", order.getTotal(), data.getAmount()
             );
         }
 
         if (!verifyPaymentSessionId(data, order)) {
-            log.error(
-                "Order session mismatch: orderId={} eventId={} expected={} actual={}",
-                order.getId(), data.getEventId(),
-                order.getPaymentSessionId(), data.getSessionId()
-            );
             throw new OrderVerificationException(
                 "Order session mismatch", "sessionId", order.getPaymentSessionId(), data.getSessionId()
             );
         }
 
         if (!verifyCurrency(data, order)) {
-            log.error(
-                "Order currency mismatch: orderId={} eventId={} expected={} actual={}",
-                order.getId(), data.getEventId(),
-                order.getCurrency(), data.getCurrency()
-            );
             throw new OrderVerificationException(
                 "Order currency mismatch", "currency", order.getCurrency(), data.getCurrency()
             );
