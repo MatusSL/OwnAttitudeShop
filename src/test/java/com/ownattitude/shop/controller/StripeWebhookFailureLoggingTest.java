@@ -48,11 +48,15 @@ class StripeWebhookFailureLoggingTest {
     void setUp() {
         var repository = mock(OrderRepository.class);
         var events = mock(StripeEventService.class);
+        var order = Order.builder()
+            .id(orderId)
+            .paymentSessionId("cs_test_webhook")
+            .total(new BigDecimal("24.91"))
+            .currency("eur")
+            .build();
         when(events.claimEvent(EVENT_ID)).thenReturn(true);
-        when(repository.findByIdForUpdate(orderId)).thenReturn(Optional.of(
-            Order.builder().id(orderId).paymentSessionId("cs_test_webhook")
-                .total(new BigDecimal("24.91")).currency("eur").build()
-        ));
+        when(repository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+
         var webhook = new StripeWebhookService(new OrderService(repository, null, null, events));
         ReflectionTestUtils.setField(webhook, "stripeSecret", SignedStripeEvent.SECRET);
         mvc = MockMvcBuilders.standaloneSetup(new StripeWebhookController(webhook))
@@ -75,7 +79,9 @@ class StripeWebhookFailureLoggingTest {
 
     @Test
     void verificationFailureLogsWrapperAndMismatchContextOnce() throws Exception {
-        String payload = SignedStripeEvent.checkout(EVENT_ID, EVENT_TYPE, orderId.toString(), 2490, "paid").toString();
+        String payload = SignedStripeEvent.checkout(EVENT_ID, EVENT_TYPE, orderId.toString(), 2490, "paid")
+            .toString();
+
         deliver(payload, SignedStripeEvent.signature(payload))
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.message").value("Unable to process webhook"));
@@ -99,6 +105,7 @@ class StripeWebhookFailureLoggingTest {
         stripeEvent.addProperty("private_data", privateData);
         String payload = malformedJson ? "{\"id\": \"" + privateData + "\",\n\"data\": " : stripeEvent.toString();
         String signature = SignedStripeEvent.signature(malformedJson ? payload : payload + " ");
+
         deliver(payload, signature)
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.message").value("Invalid Stripe webhook"));
@@ -125,6 +132,7 @@ class StripeWebhookFailureLoggingTest {
             object.addProperty("receipt_email", privateEmail);
         }
         String payload = stripeEvent.toString();
+
         deliver(payload, SignedStripeEvent.signature(payload))
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.message").value("Something went wrong"));
@@ -140,8 +148,10 @@ class StripeWebhookFailureLoggingTest {
     }
 
     private ResultActions deliver(String payload, String signature) throws Exception {
-        return mvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON)
-            .content(payload).header("Stripe-Signature", signature));
+        return mvc.perform(post("/api/v1/webhooks/stripe")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(payload)
+            .header("Stripe-Signature", signature));
     }
 
     private ILoggingEvent onlyLog() {

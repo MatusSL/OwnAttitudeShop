@@ -6,16 +6,15 @@ import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.request.AddProductRequest;
 import com.ownattitude.shop.request.UpdateProductRequest;
 import com.ownattitude.shop.response.ProductResponse;
-import org.springframework.data.domain.Pageable;
 
 import java.util.UUID;
 
 public interface IProductService {
     ProductDto getProductById(UUID id);
 
-    ProductResponse getAllProducts(Pageable pageable);
+    ProductResponse getAllProducts(int page, int size);
 
-    ProductResponse getAllProductsByCategory(ProductCategory category, Pageable pageable);
+    ProductResponse getAllProductsByCategory(ProductCategory category, int page, int size);
 
     UUID addProduct(AddProductRequest requestProduct);
 

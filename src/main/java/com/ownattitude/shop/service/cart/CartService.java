@@ -61,6 +61,10 @@ public class CartService implements ICartService {
         return cartRepository.findByUserIdForUpdate(userId, CartStatus.ACTIVE);
     }
 
+    private Optional<CartItem> getCartItemByCartAndProductId(Cart cart, UUID productId) {
+        return cartItemRepository.findByCartIdAndProductId(cart.getId(), productId);
+    }
+
     private Cart createCart(User user) {
         Cart cart = Cart.builder()
             .user(user)
@@ -76,7 +80,8 @@ public class CartService implements ICartService {
             throw new CartException(
                 "Cart quantity must be positive",
                 userId.toString(),
-                productId.toString(), null, quantity, null
+                productId.toString(),
+                null, quantity, null
             );
         }
 
@@ -92,11 +97,12 @@ public class CartService implements ICartService {
             throw new CartException(
                 "Cannot buy more than stock",
                 userId.toString(),
-                productId.toString(), cart.getId(), quantity, product.getStock()
+                productId.toString(),
+                cart.getId(), quantity, product.getStock()
             );
         }
 
-        Optional<CartItem> existingCartItem = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId);
+        Optional<CartItem> existingCartItem = getCartItemByCartAndProductId(cart, productId);
 
         if (existingCartItem.isPresent()) {
             CartItem presentCartItem = existingCartItem.get();
@@ -111,7 +117,8 @@ public class CartService implements ICartService {
                 throw new CartException(
                     "Cannot buy more than stock",
                     userId.toString(),
-                    productId.toString(), cart.getId(), currentQuantity + quantity, product.getStock()
+                    productId.toString(),
+                    cart.getId(), currentQuantity + quantity, product.getStock()
                 );
             }
 
@@ -159,7 +166,7 @@ public class CartService implements ICartService {
         Cart cart = findActiveCartForUpdate(userId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found", "cart", userId.toString()));
 
-        CartItem item = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId)
+        CartItem item = getCartItemByCartAndProductId(cart, productId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart item not found", "cartItem", productId.toString()));
 
         cart.removeItem(item);

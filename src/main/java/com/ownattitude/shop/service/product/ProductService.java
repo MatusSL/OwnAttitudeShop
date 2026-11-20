@@ -21,10 +21,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
 
@@ -32,6 +35,10 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ProductService implements IProductService {
+    private static final int FIRST_PAGE = 0;
+    private static final int MIN_PAGE_SIZE = 1;
+    private static final int MAX_PAGE_SIZE = 30;
+
     private final ProductRepository productRepository;
     private final EntityManager entityManager;
 
@@ -43,15 +50,13 @@ public class ProductService implements IProductService {
         return productRepository
             .findByIdWithAllImages(id)
             .map(product -> toProductDto(product, true))
-            .orElseThrow(() -> new ResourceNotFoundException(
-                "Product not found",
-                "product",
-                id.toString()
-            ));
+            .orElseThrow(() -> productNotFound(id));
     }
 
     @Override
-    public ProductResponse getAllProducts(Pageable pageable) {
+    public ProductResponse getAllProducts(int page, int size) {
+        Pageable pageable = productPageRequest(page, size);
+
         Page<ProductWithCovers> productsPage = productRepository.findProductWithCoversPage(
             ProductImageType.FRONT_COVER,
             ProductImageType.BACK_COVER,
@@ -62,14 +67,29 @@ public class ProductService implements IProductService {
     }
 
     @Override
-    public ProductResponse getAllProductsByCategory(ProductCategory category, Pageable pageable) {
+    public ProductResponse getAllProductsByCategory(ProductCategory category, int page, int size) {
+        Pageable pageable = productPageRequest(page, size);
+
         Page<ProductWithCovers> productsPage = productRepository.findProductWithCoversPageByCategory(
             ProductImageType.FRONT_COVER,
             ProductImageType.BACK_COVER,
             category,
             pageable
         );
+
         return getProductResponse(productsPage);
+    }
+
+    private static Pageable productPageRequest(int page, int size) {
+        if (page < FIRST_PAGE || size < MIN_PAGE_SIZE || size > MAX_PAGE_SIZE) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "page must be >= " + FIRST_PAGE + " and size must be between "
+                    + MIN_PAGE_SIZE + " and " + MAX_PAGE_SIZE
+            );
+        }
+
+        return PageRequest.of(page, size);
     }
 
     @Override
@@ -152,14 +172,7 @@ public class ProductService implements IProductService {
             quantities.merge(item.getProduct().getId(), item.getQuantity(), Math::addExact);
         }
 
-        List<Product> products = productRepository.findAllByIdInForUpdate(quantities.keySet());
-        if (products.size() != quantities.size()) {
-            throw new IllegalStateException("An ordered product no longer exists");
-        }
-
-        products.forEach(entityManager::refresh);
-
-        for (Product product : products) {
+        for (Product product : lockOrderedProducts(quantities.keySet())) {
             int remainingStock = product.getStock() - quantities.get(product.getId());
             if (remainingStock < 0) {
                 throw new StockUnavailableException("Cannot buy more than stock");
@@ -179,19 +192,21 @@ public class ProductService implements IProductService {
             quantities.merge(productId, item.getQuantity(), Math::addExact);
         }
 
-        Set<UUID> productIds = quantities.keySet();
+        for (Product product : lockOrderedProducts(quantities.keySet())) {
+            int newStock = product.getStock() + quantities.get(product.getId());
+            product.setStock(newStock);
+        }
+    }
+
+    private List<Product> lockOrderedProducts(Set<UUID> productIds) {
         List<Product> products = productRepository.findAllByIdInForUpdate(productIds);
 
-        if (products.size() != quantities.size()) {
+        if (products.size() != productIds.size()) {
             throw new IllegalStateException("An ordered product no longer exists");
         }
 
         products.forEach(entityManager::refresh);
-
-        for (Product product : products) {
-            int newStock = product.getStock() + quantities.get(product.getId());
-            product.setStock(newStock);
-        }
+        return products;
     }
 
     private ProductResponse getProductResponse(Page<ProductWithCovers> productPage) {
@@ -259,11 +274,11 @@ public class ProductService implements IProductService {
 
     private Product findProduct(UUID id) {
         return productRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException(
-                "Product not found",
-                "product",
-                id.toString()
-            ));
+            .orElseThrow(() -> productNotFound(id));
+    }
+
+    private static ResourceNotFoundException productNotFound(UUID id) {
+        return new ResourceNotFoundException("Product not found", "product", id.toString());
     }
 
 }

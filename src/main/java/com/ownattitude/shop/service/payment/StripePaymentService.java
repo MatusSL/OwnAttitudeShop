@@ -166,11 +166,9 @@ public class StripePaymentService implements IPaymentService {
         try {
             cart = cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
         } catch (ResourceNotFoundException cause) {
-            return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                .orElseThrow(() -> new CheckoutException(
-                    "No active cart or existing checkout order found",
-                    CheckoutStage.ORDER_CREATION, null, cause
-                ));
+            return recoverCheckoutOrder(
+                userId, idempotencyKey, "No active cart or existing checkout order found", cause
+            );
         }
 
         validateCart(cart, userId);
@@ -183,12 +181,15 @@ public class StripePaymentService implements IPaymentService {
                 );
             }
 
-            return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                .orElseThrow(() -> new CheckoutException(
-                    "Checkout order not found after idempotency conflict",
-                    CheckoutStage.ORDER_CREATION, null, cause
-                ));
+            return recoverCheckoutOrder(
+                userId, idempotencyKey, "Checkout order not found after idempotency conflict", cause
+            );
         }
+    }
+
+    private Order recoverCheckoutOrder(UUID userId, UUID idempotencyKey, String message, RuntimeException cause) {
+        return orderService.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
+            .orElseThrow(() -> new CheckoutException(message, CheckoutStage.ORDER_CREATION, null, cause));
     }
 
     private boolean isOrderIdempotencyConflict(DataIntegrityViolationException exception) {
@@ -221,14 +222,18 @@ public class StripePaymentService implements IPaymentService {
             int productStock = item.getProduct().getStock();
 
             if (itemQuantity <= 0) {
-                throw new CartException("Cart item quantity must be greater than zero",
-                    userId.toString(), item.getProduct().getId().toString(), cart.getId(), itemQuantity, null);
+                throw new CartException(
+                    "Cart item quantity must be greater than zero",
+                    userId.toString(), item.getProduct().getId().toString(),
+                    cart.getId(), itemQuantity, null
+                );
             }
 
             if (itemQuantity > productStock) {
                 throw new CartException(
                     "Requested quantity exceeds available stock",
-                    userId.toString(), item.getProduct().getId().toString(), cart.getId(), itemQuantity, productStock
+                    userId.toString(), item.getProduct().getId().toString(),
+                    cart.getId(), itemQuantity, productStock
                 );
             }
         }

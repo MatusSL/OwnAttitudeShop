@@ -137,7 +137,8 @@ public class StripeWebhookService implements IWebhookService {
         StripeObject object = event.getDataObjectDeserializer()
             .getObject()
             .orElseThrow(() -> new WebhookSessionException(
-                "Cannot deserialize Stripe event", event.getId(), event.getType(), event.getApiVersion(), null
+                "Cannot deserialize Stripe event",
+                event.getId(), event.getType(), event.getApiVersion(), null
             ));
 
         if (object instanceof Session session) {
@@ -145,7 +146,8 @@ public class StripeWebhookService implements IWebhookService {
         }
 
         throw new WebhookSessionException(
-            "Expected Checkout Session", event.getId(), event.getType(), event.getApiVersion(),
+            "Expected Checkout Session",
+            event.getId(), event.getType(), event.getApiVersion(),
             object.getClass().getSimpleName()
         );
     }

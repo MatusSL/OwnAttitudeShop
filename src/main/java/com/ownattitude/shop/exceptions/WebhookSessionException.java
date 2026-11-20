@@ -9,8 +9,8 @@ public class WebhookSessionException extends IllegalStateException {
     private final String apiVersion;
     private final String actualObjectType;
 
-    public WebhookSessionException(String message, String eventId, String eventType, String apiVersion,
-                                   String actualObjectType) {
+    public WebhookSessionException(String message, String eventId, String eventType,
+                                   String apiVersion, String actualObjectType) {
         super(message);
         this.eventId = eventId;
         this.eventType = eventType;
