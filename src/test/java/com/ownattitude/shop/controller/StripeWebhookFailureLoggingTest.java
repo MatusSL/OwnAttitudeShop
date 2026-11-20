@@ -11,6 +11,7 @@ import com.ownattitude.shop.service.order.OrderService;
 import com.ownattitude.shop.service.stripeevent.StripeEventService;
 import com.ownattitude.shop.service.webhook.StripeWebhookService;
 import com.ownattitude.shop.support.SignedStripeEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,7 @@ class StripeWebhookFailureLoggingTest {
     private final UUID orderId = UUID.randomUUID();
     private final Logger logger = (Logger) LoggerFactory.getLogger("com.ownattitude.shop");
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private Level previousLevel;
     private MockMvc mvc;
 
@@ -61,7 +63,7 @@ class StripeWebhookFailureLoggingTest {
         ReflectionTestUtils.setField(webhook, "stripeSecret", SignedStripeEvent.SECRET);
         mvc = MockMvcBuilders.standaloneSetup(new StripeWebhookController(webhook))
             .addPlaceholderValue("api.prefix", "/api/v1")
-            .setControllerAdvice(new ApiExceptionHandler())
+            .setControllerAdvice(new ApiExceptionHandler(Optional.of(meterRegistry)))
             .build();
 
         previousLevel = logger.getLevel();
@@ -75,6 +77,7 @@ class StripeWebhookFailureLoggingTest {
         logger.detachAppender(appender);
         logger.setLevel(previousLevel);
         appender.stop();
+        meterRegistry.close();
     }
 
     @Test
@@ -116,6 +119,8 @@ class StripeWebhookFailureLoggingTest {
             .contains("Invalid Stripe webhook", malformedJson ? "JsonSyntaxException" : "SignatureVerificationException")
             .doesNotContain(privateData, signature);
         assertThat(event.getThrowableProxy()).isNull();
+        assertThat(meterRegistry.get("stripe.webhook.signature.rejections").counter().count())
+            .isEqualTo(malformedJson ? 0.0 : 1.0);
     }
 
     @ParameterizedTest

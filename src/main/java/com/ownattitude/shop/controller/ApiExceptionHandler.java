@@ -3,23 +3,36 @@ package com.ownattitude.shop.controller;
 import com.google.gson.JsonParseException;
 import com.ownattitude.shop.exceptions.*;
 import com.ownattitude.shop.response.ApiResponse;
+import com.stripe.exception.SignatureVerificationException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Optional;
+
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    private final Optional<Counter> stripeSignatureRejections;
+
+    public ApiExceptionHandler(Optional<MeterRegistry> meterRegistry) {
+        stripeSignatureRejections = meterRegistry.map(registry ->
+            registry.counter("stripe.webhook.signature.rejections"));
+    }
+
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
     ResponseEntity<ApiResponse> handleInvalidBody(Exception exception) {
         return response(HttpStatus.BAD_REQUEST, "Invalid request body");
@@ -138,6 +151,12 @@ public class ApiExceptionHandler {
         return response(HttpStatus.UNAUTHORIZED, "Invalid email or password");
     }
 
+    @ExceptionHandler(InternalAuthenticationServiceException.class)
+    ResponseEntity<ApiResponse> handleInternalAuthService(InternalAuthenticationServiceException e) {
+        log.error("Authentication service failed, causeType={}", e.getClass().getSimpleName(), e);
+        return response(HttpStatus.SERVICE_UNAVAILABLE, "Something went wrong, try again later");
+    }
+
     @ExceptionHandler(CartException.class)
     ResponseEntity<ApiResponse> handleCart(CartException exception) {
         log.debug(
@@ -158,6 +177,9 @@ public class ApiExceptionHandler {
         } else {
             String reason = exception.getReason();
             Throwable cause = exception.getCause();
+            if (cause instanceof SignatureVerificationException) {
+                stripeSignatureRejections.ifPresent(Counter::increment);
+            }
             log.debug(
                 "Request rejected, status={} reason={} causeType={}",
                 exception.getStatusCode().value(),
