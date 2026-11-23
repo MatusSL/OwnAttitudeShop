@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -47,7 +48,8 @@ public class ProductService implements IProductService {
     private String apiPrefix;
 
     @Override
-    @Cacheable(cacheNames = "product-detail-v1", key = "#p0")
+    @Cacheable(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productDetailCacheResolver",
+        condition = "!T(org.springframework.transaction.support.TransactionSynchronizationManager).isActualTransactionActive()")
     public ProductDto getProductById(UUID id) {
         return productRepository
             .findByIdWithAllImages(id)
@@ -69,6 +71,9 @@ public class ProductService implements IProductService {
     }
 
     @Override
+    @Cacheable(cacheNames = "product-category-v1", key = "#p0.name() + ':' + #p1 + ':' + #p2",
+        condition = "#p0 != null && #p1 == 0 && #p2 == 30 && "
+            + "!T(org.springframework.transaction.support.TransactionSynchronizationManager).isActualTransactionActive()")
     public ProductResponse getAllProductsByCategory(ProductCategory category, int page, int size) {
         Pageable pageable = productPageRequest(page, size);
 
@@ -106,6 +111,7 @@ public class ProductService implements IProductService {
     }
 
     @Override
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p1", cacheResolver = "productDetailCacheResolver")
     public void replaceProduct(AddProductRequest product, UUID id) {
         log.info("Attempting to replace product with id: {} with {}", id, product);
 
@@ -124,6 +130,7 @@ public class ProductService implements IProductService {
     }
 
     @Override
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p1", cacheResolver = "productDetailCacheResolver")
     public void patchProduct(UpdateProductRequest product, UUID id) {
         log.info("Attempting to patch product with id: {} with {}", id, product);
 
@@ -156,6 +163,7 @@ public class ProductService implements IProductService {
     }
 
     @Override
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productDetailCacheResolver")
     public void deleteProductById(UUID id) {
         productRepository.deleteById(id);
         log.info("Product with id {} successfully deleted", id);
