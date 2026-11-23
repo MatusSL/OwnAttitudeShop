@@ -52,6 +52,19 @@ real Redis, including under concurrent requests. Distinct policies and client
 identities have independent quotas. Test `429` and `Retry-After`, idle expiry,
 and the `503` outage behavior.
 
+For Compose, Nginx and the app share a dedicated proxy network. Nginx has the
+fixed address `172.30.248.2`, and Tomcat's native forwarded-header handling
+trusts only that address, not the default private-network ranges. Nginx replaces
+`X-Forwarded-For` with its socket peer address, so the filter sees that peer
+rather than Nginx; forwarded host and port supplied by clients are removed.
+Choose a non-overlapping proxy subnet if this one conflicts with a local network,
+and update both the fixed address and Tomcat's trusted address together. This
+assumes untrusted containers cannot join the proxy network or impersonate Nginx.
+When Java runs directly on the host without these Compose settings, the filter
+uses the direct socket peer and does not trust forwarded headers. Docker's
+published-port networking or an additional upstream proxy can make Nginx see a
+gateway or proxy address rather than the original client.
+
 ## Part 2 — Product detail by ID
 
 - Finish the existing cache work for `ProductService.getProductById`. Use a

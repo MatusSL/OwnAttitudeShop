@@ -9,6 +9,11 @@ services:
       STRIPE_CANCEL_URL: http://localhost:8088/checkout/cancel
       SPRING_DATA_REDIS_HOST: redis
       SPRING_CACHE_TYPE: redis
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: 172.30.248.2/32
+    networks:
+      - default
+      - proxy
     depends_on:
       postgres:
         condition: service_started
@@ -22,6 +27,9 @@ services:
       - "127.0.0.1:8088:80"
     volumes:
       - ./docker/nginx:/etc/nginx/conf.d:ro
+    networks:
+      proxy:
+        ipv4_address: 172.30.248.2
 
   redis:
     image: redis:8-alpine
@@ -81,3 +89,9 @@ services:
 volumes:
   postgres_data:
   minio_data:
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.248.0/29

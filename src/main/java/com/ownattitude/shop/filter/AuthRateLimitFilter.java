@@ -3,6 +3,7 @@ package com.ownattitude.shop.filter;
 import com.ownattitude.shop.config.RateLimitConfig;
 import com.ownattitude.shop.model.RateLimitResult;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
+import com.ownattitude.shop.service.ratelimit.RateLimitUnavailableException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,10 +33,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        var result = rateLimitService.tryConsume(
-            policy,
-            request.getRemoteAddr()
-        );
+        RateLimitResult result;
+        try {
+            result = rateLimitService.tryConsume(policy, request.getRemoteAddr());
+        } catch (RateLimitUnavailableException exception) {
+            response.sendError(HttpStatus.SERVICE_UNAVAILABLE.value(), "Rate limit service unavailable");
+            return;
+        }
 
         if (result.allowed()) {
             filterChain.doFilter(request, response);
