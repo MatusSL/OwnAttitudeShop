@@ -21,6 +21,11 @@ services:
     volumes:
       - ./docker/nginx:/etc/nginx/conf.d:ro
 
+  redis:
+    image: redis:8-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+
   postgres:
     image: postgres:17-alpine
     shm_size: "1gb"
