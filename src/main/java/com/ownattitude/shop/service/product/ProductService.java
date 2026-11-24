@@ -58,6 +58,9 @@ public class ProductService implements IProductService {
     }
 
     @Override
+    @Cacheable(cacheNames = "product-list-v1", key = "#p0 + ':' + #p1",
+        condition = "#p0 == 0 && #p1 == 30 && "
+            + "!T(org.springframework.transaction.support.TransactionSynchronizationManager).isActualTransactionActive()")
     public ProductResponse getAllProducts(int page, int size) {
         Pageable pageable = productPageRequest(page, size);
 

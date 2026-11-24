@@ -38,22 +38,29 @@ import java.util.Objects;
 class ProductCacheConfig implements CachingConfigurer {
     private static final String PRODUCT_DETAIL = "product-detail-v1";
     private static final String PRODUCT_CATEGORY = "product-category-v1";
+    private static final String PRODUCT_LIST = "product-list-v1";
 
     @Bean
     RedisCacheManagerBuilderCustomizer productDetailCache(RedisConnectionFactory connectionFactory) {
-        RedisCacheConfiguration configuration = RedisCacheConfiguration.defaultCacheConfig()
+        RedisCacheConfiguration productDetailConfiguration = RedisCacheConfiguration.defaultCacheConfig()
             .computePrefixWith(name -> "ownattitude:" + name + "::")
             .entryTtl(Duration.ofSeconds(30))
             .disableCachingNullValues()
             .serializeValuesWith(RedisSerializationContext.SerializationPair
                 .fromSerializer(new JacksonJsonRedisSerializer<>(ProductDto.class)));
 
+        RedisCacheConfiguration productResponseConfiguration = productDetailConfiguration.serializeValuesWith(
+            RedisSerializationContext.SerializationPair
+                .fromSerializer(new JacksonJsonRedisSerializer<>(ProductResponse.class)));
+
         return builder -> builder
-            .cacheWriter(RedisCacheWriter.create(connectionFactory, config -> config.immediateWrites()))
-            .withCacheConfiguration(PRODUCT_DETAIL, configuration)
-            .withCacheConfiguration(PRODUCT_CATEGORY, configuration.serializeValuesWith(
-                RedisSerializationContext.SerializationPair
-                    .fromSerializer(new JacksonJsonRedisSerializer<>(ProductResponse.class))));
+            .cacheWriter(RedisCacheWriter.create(
+                connectionFactory,
+                RedisCacheWriter.RedisCacheWriterConfigurer::immediateWrites
+            ))
+            .withCacheConfiguration(PRODUCT_DETAIL, productDetailConfiguration)
+            .withCacheConfiguration(PRODUCT_CATEGORY, productResponseConfiguration)
+            .withCacheConfiguration(PRODUCT_LIST, productResponseConfiguration);
     }
 
     @Bean
@@ -112,12 +119,16 @@ class ProductCacheConfig implements CachingConfigurer {
     }
 
     private static void handleFailure(RuntimeException error, Cache cache, Object key, String operation) {
-        if ((!PRODUCT_DETAIL.equals(cache.getName()) && !PRODUCT_CATEGORY.equals(cache.getName()))
-            || !isConnectivityFailure(error)) {
+        if (!isExpectedCache(cache) || !isConnectivityFailure(error)) {
             throw error;
         }
         log.warn("Redis cache {} {} failed for key {}; using database/TTL fallback",
             cache.getName(), operation, key, error);
+    }
+
+    private static boolean isExpectedCache(Cache cache) {
+        List<String> caches = List.of(PRODUCT_DETAIL, PRODUCT_CATEGORY, PRODUCT_LIST);
+        return caches.contains(cache.getName());
     }
 
     private static boolean isConnectivityFailure(Throwable error) {

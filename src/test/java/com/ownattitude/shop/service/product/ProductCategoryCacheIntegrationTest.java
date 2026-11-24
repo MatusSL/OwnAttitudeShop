@@ -18,6 +18,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -41,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ProductCategoryCacheIntegrationTest {
     private static final String CACHE = "product-category-v1";
+    private static final String PRODUCT_LIST_CACHE = "product-list-v1";
 
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -66,6 +68,7 @@ class ProductCategoryCacheIntegrationTest {
     @BeforeEach
     void cleanAndSeed() {
         redisTemplate.delete(redisTemplate.keys("ownattitude:" + CACHE + "::*"));
+        redisTemplate.delete(redisTemplate.keys("ownattitude:" + PRODUCT_LIST_CACHE + "::*"));
         jdbc.update("DELETE FROM product_images");
         jdbc.update("DELETE FROM products");
         addProduct("Tee", ProductCategory.TSHIRT, ProductImageType.FRONT_COVER);
@@ -136,11 +139,95 @@ class ProductCategoryCacheIntegrationTest {
     }
 
     @Test
+    @Order(5)
+    void defaultProductListCachesTypedResponseAtStableKeyAndSkipsSqlOnHit() {
+        var cold = service.getAllProducts(0, 30);
+        long sqlAfterCold = sqlCount();
+
+        var hit = service.getAllProducts(0, 30);
+
+        assertThat(hit).usingRecursiveComparison().isEqualTo(cold);
+        assertThat(sqlCount()).isEqualTo(sqlAfterCold);
+        assertThat(hit.getPage()).isZero();
+        assertThat(hit.getSize()).isEqualTo(30);
+        assertThat(hit.getTotalElements()).isEqualTo(2);
+        assertThat(hit.getContent()).extracting(row -> row.getProduct().getName())
+            .containsExactlyInAnyOrder("Tee", "Hoodie");
+
+        String key = productListKey(0, 30);
+        assertThat(redisTemplate.hasKey(key)).isTrue();
+        assertThat(redisTemplate.getExpire(key, TimeUnit.SECONDS)).isBetween(1L, 30L);
+        assertThat(redisTemplate.opsForValue().get(key))
+            .contains("\"content\"", "\"page\":0", "\"totalElements\":2");
+    }
+
+    @Test
+    @Order(6)
+    void productListNamespaceIsSeparateFromCategoryAndNonDefaultPaginationBypassesCache() {
+        var list = service.getAllProducts(0, 30);
+        var category = service.getAllProductsByCategory(ProductCategory.TSHIRT, 0, 30);
+
+        assertThat(list.getContent()).extracting(row -> row.getProduct().getName())
+            .containsExactlyInAnyOrder("Tee", "Hoodie");
+        assertThat(category.getContent()).extracting(row -> row.getProduct().getName())
+            .containsExactly("Tee");
+        assertThat(redisTemplate.hasKey(productListKey(0, 30))).isTrue();
+        assertThat(redisTemplate.hasKey(key(ProductCategory.TSHIRT, 0, 30))).isTrue();
+
+        long afterDefaults = sqlCount();
+        assertThat(service.getAllProducts(0, 30).getContent()).hasSize(2);
+        assertThat(service.getAllProductsByCategory(ProductCategory.TSHIRT, 0, 30).getContent()).hasSize(1);
+        assertThat(sqlCount()).isEqualTo(afterDefaults);
+
+        assertThat(service.getAllProducts(0, 12).getContent()).hasSize(2);
+        assertThat(sqlCount()).isGreaterThan(afterDefaults);
+        long afterSizeTwelve = sqlCount();
+        service.getAllProducts(0, 12);
+        assertThat(sqlCount()).isGreaterThan(afterSizeTwelve);
+        assertThat(redisTemplate.hasKey(productListKey(0, 12))).isFalse();
+
+        long beforeSecondPage = sqlCount();
+        assertThat(service.getAllProducts(1, 30).getContent()).isEmpty();
+        assertThat(sqlCount()).isGreaterThan(beforeSecondPage);
+        assertThat(redisTemplate.hasKey(productListKey(1, 30))).isFalse();
+
+        long beforeInvalid = sqlCount();
+        assertThatThrownBy(() -> service.getAllProducts(0, 31))
+            .isInstanceOf(ResponseStatusException.class);
+        assertThat(sqlCount()).isEqualTo(beforeInvalid);
+        assertThat(redisTemplate.hasKey(productListKey(0, 31))).isFalse();
+    }
+
+    @Test
+    @Order(7)
+    void productListRefreshesFromDatabaseAfterRealKeyExpiry() {
+        var cold = service.getAllProducts(0, 30);
+        assertThat(cold.getContent()).extracting(row -> row.getProduct().getName()).contains("Tee");
+
+        String key = productListKey(0, 30);
+        assertThat(redisTemplate.getExpire(key, TimeUnit.SECONDS)).isBetween(25L, 30L);
+
+        jdbc.update("UPDATE products SET name=? WHERE name=?", "Refreshed Tee", "Tee");
+        redisTemplate.expire(key, Duration.ofMillis(100));
+        awaitKeyExpiry(key);
+
+        long beforeRefresh = sqlCount();
+        var refreshed = service.getAllProducts(0, 30);
+
+        assertThat(refreshed.getContent()).extracting(row -> row.getProduct().getName())
+            .contains("Refreshed Tee");
+        assertThat(sqlCount()).isGreaterThan(beforeRefresh);
+        assertThat(redisTemplate.hasKey(key)).isTrue();
+    }
+
+    @Test
     @Order(100)
     void redisConnectivityFailureFallsBackToPostgres() {
         redis.stop();
         assertThat(service.getAllProductsByCategory(ProductCategory.TSHIRT, 0, 30).getContent())
             .extracting(row -> row.getProduct().getName()).containsExactly("Tee");
+        assertThat(service.getAllProducts(0, 30).getContent())
+            .extracting(row -> row.getProduct().getName()).containsExactlyInAnyOrder("Tee", "Hoodie");
     }
 
     @Test
@@ -182,5 +269,9 @@ class ProductCategoryCacheIntegrationTest {
 
     private static String key(ProductCategory category, int page, int size) {
         return "ownattitude:" + CACHE + "::" + category.name() + ":" + page + ":" + size;
+    }
+
+    private static String productListKey(int page, int size) {
+        return "ownattitude:" + PRODUCT_LIST_CACHE + "::" + page + ":" + size;
     }
 }
