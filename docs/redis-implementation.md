@@ -116,6 +116,7 @@ category page, and writes are reflected after expiry.
   eviction could reset rate limits; do not provision infrastructure in this task.
 - Add or document checks for cache hit rate, Redis latency, timeouts, evictions,
   and limiter `429` / `503` responses using the existing observability setup.
+- Operator runbook: [redis-production.md](redis-production.md).
 
 **Verify:** Document how to detect and check a slow, full, or unavailable Redis,
 and confirm that a Redis outage falls back for the catalog without bypassing
