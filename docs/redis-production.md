@@ -9,25 +9,41 @@ configuration, or add metrics.
 
 - One Boot-managed `LettuceConnectionFactory` is used by both the catalog cache
   and the rate limiter. Both read the same `spring.data.redis.*` properties.
-- The cache is written by `RedisCacheWriter` in
+- The catalog cache is configured in
   [ProductCacheConfig](../src/main/java/com/ownattitude/shop/config/ProductCacheConfig.java)
   with a 30-second TTL and these namespaces:
   - `ownattitude:product-detail-v1::<uuid>`
+  - `ownattitude:product-detail-v1-generation::{ownattitude:product-detail-v1::<uuid>}` (30-second fill token)
   - `ownattitude:product-category-v1::<CATEGORY>:<page>:<size>`
   - `ownattitude:product-list-v1::<page>:<size>`
+- On a detail miss, the app captures a Redis generation before loading from
+  PostgreSQL. Lua checks the generation and writes the cached value atomically;
+  eviction deletes both keys atomically. The keys share a Redis Cluster slot.
+  Apply the generation-key ACL before deploying. The guard is only fully
+  effective after all replicas run the new code; older replicas can write
+  unconditionally and evict without invalidating a generation.
 - The limiter is implemented in
   [RateLimitService](../src/main/java/com/ownattitude/shop/service/ratelimit/RateLimitService.java)
   and keys look like
-  `ownattitude:rate-limit:v1:<POLICY>:<client-address>`. Policies are `LOGIN`
+  `ownattitude:rate-limit:v1:<POLICY>:<capacity>/<ISO-refill-period>:<client-address>`. Policies are `LOGIN`
   (5/minute), `SIGN_UP` (3/10 minutes), and `CHECKOUT` (10/minute), defined in
   [RateLimitConfig](../src/main/java/com/ownattitude/shop/config/RateLimitConfig.java).
+  A change to capacity or refill period starts a fresh bucket. The first rollout
+  of revisioned keys does the same. Old keys expire naturally; during a mixed
+  rollout, replicas using different revisions enforce separate quotas.
+- The limiter samples Redis `TIME` once per check, using a keyed `EVAL` to
+  route the sample to the bucket's primary in Redis Cluster. Bucket4j uses
+  that sample for refills and TTLs, rather than the application JVM's clock.
+  Keep Redis hosts time-synchronized: failover or slot migration can move the
+  bucket to a primary with a different clock.
 - Both Redis timeouts are 2 seconds in
   [application.properties](../src/main/resources/application.properties):
   `spring.data.redis.connect-timeout=2s` and `spring.data.redis.timeout=2s`.
   A blackholed Redis can add up to roughly 2 seconds per Redis command before
   the catalog falls back or the limiter returns 503. A request can issue more
-  than one command (for example, Bucket4j reads state with `GET` and then calls
-  `EVAL`), so treat 2 seconds as a per-command bound, not a request bound.
+  than one command (the limiter samples time with `EVAL`, then Bucket4j reads
+  state with `GET` and can update it with `EVAL`), so treat 2 seconds as a
+  per-command bound, not a request bound.
 - There is no second Redis connection factory and no cache/limiter-specific
   endpoint property. Pointing the cache and limiter at separate Redis instances
   is a recommendation below, but it requires future application wiring. Until
@@ -108,9 +124,11 @@ is never configured in the application.
 
 ### Application user
 
-The cache uses `GET`, `SET` (with `PX`), and `DEL`; the limiter reads bucket
-state with `GET` and updates it with `EVAL`, and the Lua scripts call `GET`,
-`SET` (`NX PX`), and `PSETEX`. Lettuce also sends `CLIENT SETINFO` on connection.
+The cache uses `GET`, `SET` (with `PX`), `DEL`, and `EVAL` for detail generation
+checks. The limiter reads bucket state with `GET` and uses `EVAL` to sample the
+clock and update state. The Lua scripts call `TIME`, `GET`, `SET`, `DEL`, and
+`PSETEX`. Grant `+time` before deploying this limiter version. Lettuce also
+sends `CLIENT SETINFO` on connection.
 The actuator starter is on the classpath and `/actuator/health` is exposed by
 default; its Redis health indicator calls `INFO`, so the application user needs
 `+info` unless you disable `management.health.redis.enabled` or use a separate
@@ -123,11 +141,12 @@ paste a literal secret into shell history):
 ```text
 ACL SETUSER shop-app reset on >APP_PASSWORD_PLACEHOLDER \
   ~ownattitude:product-detail-v1::* \
+  ~ownattitude:product-detail-v1-generation::* \
   ~ownattitude:product-category-v1::* \
   ~ownattitude:product-list-v1::* \
   ~ownattitude:rate-limit:v1:* \
   resetchannels -@all \
-  +get +set +del +psetex +eval +info +client|setinfo
+  +get +set +del +psetex +eval +time +info +client|setinfo
 ```
 
 Notes:
@@ -223,7 +242,7 @@ Safe sizing inputs:
   images are larger than list rows.
 - Limiter: estimate peak distinct client addresses per policy window, multiplied
   by the measured bucket size. Measure a representative key with
-  `MEMORY USAGE ownattitude:rate-limit:v1:LOGIN:<sample>`. Bucket size is small,
+  `MEMORY USAGE ownattitude:rate-limit:v1:LOGIN:5/PT1M:<sample>`. Bucket size is small,
   but cardinality can be large; NAT and address rotation change the estimate.
 - Add headroom for fragmentation and for the largest expected burst. Re-measure
   after traffic changes; do not treat a cold-start `DBSIZE` as the peak.
@@ -256,10 +275,15 @@ still fail-closed (the filter does not call the downstream chain), but alerting
 only on 503 will miss it.
 
 The catalog cache has a similar boundary. `ProductCacheConfig` falls back only
-for connectivity/socket/timeout failures. OOM, `NOPERM`, and serialization
-errors are not treated as cache misses, so a catalog request may fail with 500
-instead of falling back to PostgreSQL. Do not claim OOM causes either catalog
-fallback or a guaranteed 503.
+for connectivity/socket/timeout failures. A failed read loads from PostgreSQL
+without trying to populate Redis. Each app instance bypasses catalog cache reads
+and population for five seconds after a connectivity failure, but still attempts
+evictions. Concurrent requests already waiting on Redis can still time out.
+OOM, `NOPERM`, and serialization errors are not treated as cache misses, so a
+catalog request may fail with 500 instead of falling back to PostgreSQL.
+An eviction failure does not fail a committed mutation, whether the eviction
+runs in an after-commit callback or immediately after a repository commit. A
+previously cached value can remain visible until its 30-second TTL expires.
 
 ## Signals and triage
 
@@ -270,10 +294,16 @@ fallback or a guaranteed 503.
   [docker/nginx/default.conf](../docker/nginx/default.conf):
   `client`, `method`, `path`, `status`, `request_time`, `upstream`,
   `upstream_status`, and `upstream_time`.
-- The application cache fallback warning from `ProductCacheConfig`:
-  `Redis cache <name> <operation> failed for key <key>; using database/TTL fallback`.
-  Operations are `read`, `populate`, and `evict`. Serialization failures do not
-  produce this warning; they are rethrown.
+- The application cache fallback warning from `ProductCacheConfig` contains
+  `bypassing catalog cache reads and population for 5 seconds`. It includes
+  the operation (`read` or `populate`) and exception type, with at
+  most one warning per bypass window per app instance. Serialization failures
+  do not produce this warning; they are rethrown.
+- Configure a log alert on ERROR events containing `catalog_cache_eviction_failed`.
+  The app emits at most one such event per five seconds per instance. Since
+  mutations still succeed, HTTP 5xx monitoring will not detect these failures.
+  Check Redis connectivity and `ACL LOG` for rejected `DEL` commands. This
+  repository does not ship a log alerting backend.
 - The only custom Micrometer meter in this repository is the Stripe webhook
   signature counter. This repository does not define cache/limiter meters or a
   Prometheus scrape. Do not invent actuator cache/limiter metric names or
@@ -379,7 +409,7 @@ Distinguish:
 ### Redis down
 
 Symptoms: `PING` fails or times out; app logs show Redis connection failures and
-the `using database/TTL fallback` warning; protected POSTs return 503 at Nginx;
+the catalog cache bypass warning; protected POSTs return 503 at Nginx;
 catalog GETs may still succeed from PostgreSQL but are slower because each cache
 operation can wait up to 2 seconds.
 
@@ -501,8 +531,8 @@ Then run the specific outage and limiter proofs:
 # Filter contract: 429 + Retry-After, 503 fail-closed, unrelated paths skip the limiter.
 ./mvnw -Dtest=AuthRateLimitFilterTest#protectedRequestIsRejectedWithRetryAfterWhenAllowanceIsExhausted+redisOutageFailsClosedForProtectedRequestWithServiceUnavailable+unrelatedRequestPassesDuringRedisOutageWithoutCallingLimiter test
 
-# Shared quota, independent policies/clients, and idle bucket expiry in real Redis.
-./mvnw -Dtest=RateLimitRedisIntegrationTest#independentlyConstructedApplicationContextsShareAllowanceAtomically+clientsAndPoliciesHaveIndependentAllowances+idleBucketExpiresWithinBoundAndRefillsAfterExpiry test
+# Shared quota, policy revisions, independent clients, and idle bucket expiry in real Redis.
+./mvnw -Dtest=RateLimitRedisIntegrationTest test
 
 # Cause-less Bucket4j/Redis failures propagate rather than becoming 503.
 ./mvnw -Dtest=RateLimitServiceFailureTranslationTest test

@@ -37,7 +37,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         try {
             result = rateLimitService.tryConsume(policy, request.getRemoteAddr());
         } catch (RateLimitUnavailableException exception) {
-            response.sendError(HttpStatus.SERVICE_UNAVAILABLE.value(), "Rate limit service unavailable");
+            response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            response.setContentType("text/plain");
+            response.getWriter().write("Rate limit service unavailable");
             return;
         }
 

@@ -41,7 +41,7 @@ public class ProductImageService implements IProductImageService {
 
     @Override
     @Transactional
-    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productDetailCacheResolver")
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productCacheResolver")
     public ProductImageDto upload(
         UUID productId,
         AddProductImageRequest request,
@@ -108,7 +108,7 @@ public class ProductImageService implements IProductImageService {
 
     @Override
     @Transactional
-    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productDetailCacheResolver")
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productCacheResolver")
     public void delete(UUID productId, UUID imageId) {
         log.info("Attempting to delete image with id: {}", imageId);
 

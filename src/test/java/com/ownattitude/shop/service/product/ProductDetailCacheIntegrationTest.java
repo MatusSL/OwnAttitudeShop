@@ -1,9 +1,11 @@
 package com.ownattitude.shop.service.product;
 
+import com.ownattitude.shop.dto.ProductDto;
 import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.entity.ProductImage;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductImageType;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.repository.storage.ImageStorageRepository;
 import com.ownattitude.shop.service.image.IProductImageService;
@@ -20,6 +22,8 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,6 +44,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -52,6 +57,7 @@ import static org.mockito.Mockito.verify;
 })
 @Testcontainers(disabledWithoutDocker = true)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@Import(ProductDetailCacheIntegrationTest.InterleavingReader.class)
 class ProductDetailCacheIntegrationTest {
     private static final String CACHE_NAME = "product-detail-v1";
 
@@ -79,6 +85,7 @@ class ProductDetailCacheIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private InterleavingReader interleavingReader;
     @MockitoBean private ImageStorageRepository imageStorage;
 
     private UUID productId;
@@ -311,6 +318,43 @@ class ProductDetailCacheIntegrationTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getProductById(productId))
             .isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    @Order(11)
+    void deleteBetweenDatabaseReadAndCachePopulationDoesNotResurrectProduct() {
+        UUID id = productId;
+        assertThat(redisTemplate.hasKey(cacheKey(id))).isFalse();
+
+        var overlappingRead = interleavingReader.read(id, () -> {
+            service.deleteProductById(id);
+            assertThat(products.existsById(id)).isFalse();
+            assertThat(redisTemplate.hasKey(cacheKey(id))).isFalse();
+        });
+
+        assertThat(overlappingRead.getName()).isEqualTo("Cache test tee");
+        assertThat(redisTemplate.hasKey(cacheKey(id))).isFalse();
+        assertThatThrownBy(() -> service.getProductById(id))
+            .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    static class InterleavingReader {
+        private final ProductService service;
+        private final TransactionTemplate transactions;
+
+        InterleavingReader(ProductService service, PlatformTransactionManager transactionManager) {
+            this.service = service;
+            this.transactions = new TransactionTemplate(transactionManager);
+        }
+
+        @Cacheable(cacheNames = CACHE_NAME, key = "#p0", cacheResolver = "productCacheResolver")
+        public ProductDto read(UUID id, Runnable afterRead) {
+            // The real service bypasses its own cache inside a transaction. Hold its snapshot
+            // until the deletion has committed, before this outer invocation populates Redis.
+            ProductDto snapshot = transactions.execute(status -> service.getProductById(id));
+            afterRead.run();
+            return snapshot;
+        }
     }
 
     private void assertCachedWithTtl(UUID id) {

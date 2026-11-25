@@ -29,25 +29,44 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
-import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 @Slf4j
 @Configuration(proxyBeanMethods = false)
 @EnableCaching
 class ProductCacheConfig implements CachingConfigurer {
-    private static final String PRODUCT_DETAIL = "product-detail-v1";
+    private static final String PRODUCT_DETAIL = ProductDetailCacheGeneration.CACHE_NAME;
     private static final String PRODUCT_CATEGORY = "product-category-v1";
     private static final String PRODUCT_LIST = "product-list-v1";
+    private static final Set<String> PRODUCT_CACHES = Set.of(PRODUCT_DETAIL, PRODUCT_CATEGORY, PRODUCT_LIST);
+    private static final long BYPASS_NANOS = Duration.ofSeconds(5).toNanos();
+    private final LongSupplier nanoTime;
+    private final AtomicLong bypassUntil;
+    private final AtomicLong evictionLogUntil;
+
+    ProductCacheConfig() {
+        this(System::nanoTime);
+    }
+
+    ProductCacheConfig(LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
+        long now = nanoTime.getAsLong();
+        this.bypassUntil = new AtomicLong(now);
+        this.evictionLogUntil = new AtomicLong(now);
+    }
 
     @Bean
     RedisCacheManagerBuilderCustomizer productDetailCache(RedisConnectionFactory connectionFactory) {
         RedisCacheConfiguration productDetailConfiguration = RedisCacheConfiguration.defaultCacheConfig()
-            .computePrefixWith(name -> "ownattitude:" + name + "::")
-            .entryTtl(Duration.ofSeconds(30))
+            .computePrefixWith(name -> PRODUCT_DETAIL.equals(name)
+                ? ProductDetailCacheGeneration.CACHE_PREFIX : "ownattitude:" + name + "::")
+            .entryTtl(ProductDetailCacheGeneration.TTL)
             .disableCachingNullValues()
             .serializeValuesWith(RedisSerializationContext.SerializationPair
-                .fromSerializer(new JacksonJsonRedisSerializer<>(ProductDto.class)));
+                .fromSerializer(ProductDetailCacheGeneration.SERIALIZER));
 
         RedisCacheConfiguration productResponseConfiguration = productDetailConfiguration.serializeValuesWith(
             RedisSerializationContext.SerializationPair
@@ -64,12 +83,52 @@ class ProductCacheConfig implements CachingConfigurer {
     }
 
     @Bean
-    CacheResolver productDetailCacheResolver(CacheManager cacheManager) {
-        Cache cache = Objects.requireNonNull(cacheManager.getCache(PRODUCT_DETAIL));
-        Cache transactionalCache = new TransactionAwareCacheDecorator(cache) {
+    ProductDetailCacheGeneration productDetailCacheGeneration(RedisConnectionFactory connectionFactory) {
+        return new ProductDetailCacheGeneration(connectionFactory);
+    }
+
+    @Bean
+    CacheResolver productCacheResolver(CacheManager cacheManager, ProductDetailCacheGeneration generations) {
+        return context -> context.getOperation().getCacheNames().stream()
+            .map(name -> catalogCache(Objects.requireNonNull(cacheManager.getCache(name), name), generations))
+            .toList();
+    }
+
+    private Cache catalogCache(Cache cache, ProductDetailCacheGeneration generations) {
+        boolean isDetail = PRODUCT_DETAIL.equals(cache.getName());
+        // Spring uses the same resolved cache for lookup and population within one invocation.
+        return new TransactionAwareCacheDecorator(cache) {
+            private boolean skipPopulation;
+            private byte[] generation;
+
+            @Override
+            public ValueWrapper get(Object key) {
+                if (isBypassing()) {
+                    skipPopulation = true;
+                    return null;
+                }
+                try {
+                    ValueWrapper hit = cache.get(key);
+                    if (hit == null && isDetail) {
+                        generation = generations.capture(key);
+                    }
+                    return hit;
+                } catch (RuntimeException e) {
+                    handleFailure(e, getTargetCache(), key, "read");
+                    skipPopulation = true;
+                    return null;
+                }
+            }
+
             @Override
             public void put(Object key, Object value) {
-                getTargetCache().put(key, value);
+                if (!skipPopulation && !isBypassing()) {
+                    if (!isDetail) {
+                        cache.put(key, value);
+                    } else if (generation != null && value != null) {
+                        generations.populate(key, (ProductDto) value, generation);
+                    }
+                }
             }
 
             @Override
@@ -78,19 +137,26 @@ class ProductCacheConfig implements CachingConfigurer {
                     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            try {
-                                getTargetCache().evict(key);
-                            } catch (RuntimeException e) {
-                                handleFailure(e, getTargetCache(), key, "evict");
-                            }
+                            evictAfterMutation(key);
                         }
                     });
                 } else {
-                    getTargetCache().evict(key);
+                    evictAfterMutation(key);
+                }
+            }
+
+            private void evictAfterMutation(Object key) {
+                try {
+                    if (isDetail) {
+                        generations.evict(key);
+                    } else {
+                        cache.evict(key);
+                    }
+                } catch (RuntimeException error) {
+                    handleEvictionFailure(error, cache, key);
                 }
             }
         };
-        return context -> List.of(transactionalCache);
     }
 
     @Override
@@ -108,7 +174,7 @@ class ProductCacheConfig implements CachingConfigurer {
 
             @Override
             public void handleCacheEvictError(RuntimeException e, Cache cache, Object key) {
-                handleFailure(e, cache, key, "evict");
+                handleEvictionFailure(e, cache, key);
             }
 
             @Override
@@ -118,17 +184,37 @@ class ProductCacheConfig implements CachingConfigurer {
         };
     }
 
-    private static void handleFailure(RuntimeException error, Cache cache, Object key, String operation) {
-        if (!isExpectedCache(cache) || !isConnectivityFailure(error)) {
+    private void handleFailure(RuntimeException error, Cache cache, Object key, String operation) {
+        if (!PRODUCT_CACHES.contains(cache.getName()) || !isConnectivityFailure(error)) {
             throw error;
         }
-        log.warn("Redis cache {} {} failed for key {}; using database/TTL fallback",
-            cache.getName(), operation, key, error);
+        if (startWindow(bypassUntil)) {
+            log.warn("Redis cache {} {} failed for key {} ({}); bypassing catalog cache reads and population for 5 seconds",
+                cache.getName(), operation, key, error.getClass().getSimpleName());
+        }
     }
 
-    private static boolean isExpectedCache(Cache cache) {
-        List<String> caches = List.of(PRODUCT_DETAIL, PRODUCT_CATEGORY, PRODUCT_LIST);
-        return caches.contains(cache.getName());
+    private void handleEvictionFailure(RuntimeException error, Cache cache, Object key) {
+        if (!PRODUCT_CACHES.contains(cache.getName())) {
+            throw error;
+        }
+        if (isConnectivityFailure(error)) {
+            startWindow(bypassUntil);
+        }
+        if (startWindow(evictionLogUntil)) {
+            log.error("catalog_cache_eviction_failed: Redis cache {} key {}; mutation committed; entry may remain until TTL",
+                cache.getName(), key, error);
+        }
+    }
+
+    private boolean startWindow(AtomicLong deadline) {
+        long now = nanoTime.getAsLong();
+        long previous = deadline.getAndUpdate(until -> now - until >= 0 ? now + BYPASS_NANOS : until);
+        return now - previous >= 0;
+    }
+
+    private boolean isBypassing() {
+        return nanoTime.getAsLong() - bypassUntil.get() < 0;
     }
 
     private static boolean isConnectivityFailure(Throwable error) {

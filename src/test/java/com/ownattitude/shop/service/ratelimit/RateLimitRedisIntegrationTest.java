@@ -1,11 +1,15 @@
 package com.ownattitude.shop.service.ratelimit;
 
 import com.ownattitude.shop.config.RateLimitConfig;
+import io.github.bucket4j.BucketConfiguration;
+import io.github.bucket4j.redis.lettuce.Bucket4jLettuce;
+import io.lettuce.core.api.async.RedisAsyncCommands;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -14,6 +18,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -38,6 +43,7 @@ class RateLimitRedisIntegrationTest {
 
     @Autowired IRateLimitService limiter;
     @Autowired StringRedisTemplate redisTemplate;
+    @Autowired LettuceConnectionFactory connectionFactory;
 
     @Test
     void independentlyConstructedApplicationContextsShareAllowanceAtomically() throws Exception {
@@ -73,6 +79,30 @@ class RateLimitRedisIntegrationTest {
     }
 
     @Test
+    void changedPolicyUsesNewQuotaForClientWithExistingBucket() {
+        String client = "integration-policy-change-" + java.util.UUID.randomUUID();
+        var previousPolicy = BucketConfiguration.builder()
+            .addLimit(limit -> limit.capacity(1).refillGreedy(1, Duration.ofMinutes(1)))
+            .build();
+        String oldKey = "ownattitude:rate-limit:v1:LOGIN:1/PT1M:" + client;
+
+        try (var connection = connectionFactory.getConnection()) {
+            @SuppressWarnings("unchecked")
+            var commands = (RedisAsyncCommands<byte[], byte[]>) connection.getNativeConnection();
+            var oldBucket = Bucket4jLettuce.casBasedBuilder(commands).build().builder()
+                .build(oldKey.getBytes(StandardCharsets.UTF_8), previousPolicy);
+            assertThat(oldBucket.tryConsume(1)).isTrue();
+            assertThat(oldBucket.tryConsume(1)).isFalse();
+        }
+
+        for (int i = 0; i < RateLimitConfig.LOGIN.getCapacity(); i++) {
+            assertThat(limiter.tryConsume(RateLimitConfig.LOGIN, client).allowed()).isTrue();
+        }
+        assertThat(limiter.tryConsume(RateLimitConfig.LOGIN, client).allowed()).isFalse();
+        assertThat(redisTemplate.hasKey(oldKey)).isTrue();
+    }
+
+    @Test
     void clientsAndPoliciesHaveIndependentAllowances() {
         String client = "integration-isolation-" + java.util.UUID.randomUUID();
         for (int i = 0; i < RateLimitConfig.LOGIN.getCapacity(); i++) {
@@ -91,7 +121,8 @@ class RateLimitRedisIntegrationTest {
             assertThat(limiter.tryConsume(RateLimitConfig.LOGIN, client).allowed()).isTrue();
         }
         assertThat(limiter.tryConsume(RateLimitConfig.LOGIN, client).allowed()).isFalse();
-        String key = "ownattitude:rate-limit:v1:LOGIN:" + client;
+        String key = "ownattitude:rate-limit:v1:LOGIN:" + RateLimitConfig.LOGIN.getCapacity()
+            + "/" + RateLimitConfig.LOGIN.getRefillPeriod() + ":" + client;
         Duration refillPeriod = RateLimitConfig.LOGIN.getRefillPeriod();
         long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
         long remainingRefillMillis = refillPeriod.toMillis() - elapsedMillis;
