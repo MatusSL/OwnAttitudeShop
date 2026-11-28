@@ -13,6 +13,7 @@ import com.ownattitude.shop.repository.storage.ImageStorageRepository;
 import com.ownattitude.shop.request.AddProductImageRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,7 @@ public class ProductImageService implements IProductImageService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productCacheResolver")
     public ProductImageDto upload(
         UUID productId,
         AddProductImageRequest request,
@@ -106,6 +108,7 @@ public class ProductImageService implements IProductImageService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = "product-detail-v1", key = "#p0", cacheResolver = "productCacheResolver")
     public void delete(UUID productId, UUID imageId) {
         log.info("Attempting to delete image with id: {}", imageId);
 

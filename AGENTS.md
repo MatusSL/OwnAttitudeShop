@@ -4,6 +4,13 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
+## Redis roadmap
+
+For Astra requests such as `implement Part 1`, use the numbered tasks in
+[docs/redis-implementation.md](docs/redis-implementation.md). Implement only the
+requested part and its required prerequisites, then explain and verify it as
+described in the roadmap.
+
 ## 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**

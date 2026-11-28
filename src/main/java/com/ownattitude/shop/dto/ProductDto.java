@@ -4,6 +4,8 @@ import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.enums.ProductSize;
 import lombok.Builder;
 import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -12,6 +14,8 @@ import java.util.UUID;
 
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class ProductDto {
     private UUID id;
     private List<ProductImageDto> images = new ArrayList<>();
