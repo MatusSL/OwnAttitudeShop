@@ -92,3 +92,18 @@ test('guest checkout sends only IDs/quantities and reuses its idempotency key', 
     assert.equal(requests[0].headers['Idempotency-Key'], requests[1].headers['Idempotency-Key']);
     assert.equal(app.context.location.destination, 'https://checkout.stripe.com/test');
 });
+
+test('a slow product detail response cannot overwrite the piece opened after it', async () => {
+    const app = await storefront();
+    const pending = {};
+    app.context.fetch = url => new Promise(resolve => { pending[url] = resolve; });
+    const respond = (id, name) => pending['/api/v1/products/' + id]({ok: true, status: 200, json: async () => ({data: {...product, id, name, images: []}})});
+    app.run('showProduct("first")');
+    app.run('showProduct("second")');
+    respond('second', 'Second piece');
+    await new Promise(resolve => setImmediate(resolve));
+    respond('first', 'First piece');
+    await new Promise(resolve => setImmediate(resolve));
+    const title = app.elements.get('#productDetail').children[0].children[1].children[1];
+    assert.equal(title.textContent, 'Second piece');
+});

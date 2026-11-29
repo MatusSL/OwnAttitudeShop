@@ -8,7 +8,7 @@ let guestBag;
 try { guestBag = JSON.parse(localStorage.getItem('oa-bag') || '[]'); } catch { guestBag = []; }
 if (!Array.isArray(guestBag)) guestBag = [];
 let bag = [], category = '', page = 0, catalogRequest = 0, signup = false, orderPage = 0, bagReady = !token;
-let toastTimer;
+let toastTimer, detailRequest = 0;
 function node(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -111,10 +111,12 @@ async function loadProducts() {
     }
 }
 async function showProduct(id) {
+    const request = ++detailRequest;
     $('#productDetail').textContent = 'Loading piece…';
     openDialog('#productDialog');
     try {
         const product = await api('/products/' + id);
+        if (request !== detailRequest) return;
         const layout = node('div', 'detail-layout');
         const gallery = node('div');
         const images = [...(product.images || [])].sort((a, b) => ({FRONT_COVER: 0, BACK_COVER: 1, GALLERY: 2}[a.type] - {FRONT_COVER: 0, BACK_COVER: 1, GALLERY: 2}[b.type]) || a.sortOrder - b.sortOrder);
@@ -138,7 +140,7 @@ async function showProduct(id) {
         add.disabled = product.stock <= 0;
         add.addEventListener('click', () => addToBag(product, add));
         copy.append(add); layout.append(gallery, copy); $('#productDetail').replaceChildren(layout);
-    } catch (error) { $('#productDetail').textContent = error.message; }
+    } catch (error) { if (request === detailRequest) $('#productDetail').textContent = error.message; }
 }
 function saveGuestBag() { localStorage.setItem('oa-bag', JSON.stringify(guestBag)); }
 async function loadBag() {
