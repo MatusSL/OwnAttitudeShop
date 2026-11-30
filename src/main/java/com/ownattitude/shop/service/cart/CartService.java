@@ -142,7 +142,7 @@ public class CartService implements ICartService {
         Cart cart = cartRepository.findByIdForUpdate(cartId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found", "cart", cartId.toString()));
 
-        if (cart.getStatus() != CartStatus.ACTIVE && cart.getStatus() != CartStatus.CHECKOUT_PENDING) {
+        if (!cart.getStatus().canTransitionTo(CartStatus.CHECKOUT_PENDING)) {
             throw new IllegalStateException("Cart is no longer available for checkout");
         }
 
@@ -156,6 +156,7 @@ public class CartService implements ICartService {
         if (cart == null) {
             return; // Historical orders have no original cart reference.
         }
+        // Deliberately unguarded: payment is already captured, so a webhook must never be rejected here.
         cart.setStatus(CartStatus.CHECKED_OUT);
         cartRepository.save(cart);
     }

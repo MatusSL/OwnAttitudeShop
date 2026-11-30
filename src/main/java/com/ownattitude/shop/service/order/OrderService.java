@@ -80,7 +80,7 @@ public class OrderService implements IOrderService {
             return; //Another success event for the same order
         }
 
-        if (orderStatus != OrderStatus.PENDING_PAYMENT) {
+        if (!orderStatus.canTransitionTo(OrderStatus.PAID)) {
             throw new IllegalStateException(
                 "Paid checkout requires payment reconciliation"
             );
@@ -100,7 +100,7 @@ public class OrderService implements IOrderService {
             return; //Another unsuccessful event for this order
         }
 
-        if (orderStatus != OrderStatus.PENDING_PAYMENT) {
+        if (!orderStatus.canTransitionTo(OrderStatus.CANCELLED)) {
             throw new IllegalStateException("Unsuccessful checkout requires status reconciliation");
         }
 

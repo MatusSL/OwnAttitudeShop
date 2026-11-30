@@ -136,7 +136,7 @@ public class GuestOrderService {
         if (!savedQuantities.equals(quantities)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency key was used with different items");
         }
-        if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+        if (!order.getStatus().canTransitionTo(OrderStatus.PAID)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Checkout is already completed or cancelled");
         }
 

@@ -11,6 +11,12 @@ For Astra requests such as `implement Part 1`, use the numbered tasks in
 requested part and its required prerequisites, then explain and verify it as
 described in the roadmap.
 
+## State machines
+
+Before changing order, cart, checkout, webhook, or storefront state, read
+[docs/state-machines.md](docs/state-machines.md). Order and cart transitions are
+declared on `OrderStatus`/`CartStatus` and pinned by `StatusTransitionTest`.
+
 ## 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
