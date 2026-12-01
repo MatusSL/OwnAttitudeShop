@@ -5,9 +5,11 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/eshop
       S3_ENDPOINT: http://minio:9000
-      STRIPE_SUCCESS_URL: http://localhost:8088/checkout/success
-      STRIPE_CANCEL_URL: http://localhost:8088/checkout/cancel
+      STRIPE_SUCCESS_URL: https://${DOMAIN:?set DOMAIN in .env}/checkout/success
+      STRIPE_CANCEL_URL: https://${DOMAIN:?set DOMAIN in .env}/checkout/cancel
       SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_USERNAME: shop-app
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_APP_PASSWORD:?set REDIS_APP_PASSWORD in .env}
       SPRING_CACHE_TYPE: redis
       SERVER_FORWARD_HEADERS_STRATEGY: native
       SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: 172.30.248.2/32
@@ -23,18 +25,59 @@ services:
   nginx:
     image: nginx:stable-alpine
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8088:80"
+    ports: 
+      - "80:80"
+      - "443:443"
     volumes:
-      - ./docker/nginx:/etc/nginx/conf.d:ro
+      - ./certbot/www:/var/www/certbot:ro
+      - ./docker/nginx/templates:/etc/nginx/templates:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./docker/nginx/reload-certs.sh:/docker-entrypoint.d/40-reload-certs.sh:ro
     networks:
       proxy:
         ipv4_address: 172.30.248.2
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
 
+  certbot:
+    image: certbot/certbot
+    restart: unless-stopped
+    network_mode: bridge
+    entrypoint: >
+      /bin/sh -c "trap exit TERM;
+      while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $${!}; done"
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
   redis:
     image: redis:8-alpine
-    ports:
-      - "127.0.0.1:6379:6379"
+    # ACL rule mirrors docs/redis-production.md. `default off` disables the
+    # passwordless default user; without it the password would protect nothing.
+    command:
+      - "redis-server"
+      - "--user"
+      - "default"
+      - "off"
+      - "--user"
+      - "shop-app"
+      - "reset"
+      - "on"
+      - ">${REDIS_APP_PASSWORD:?set REDIS_APP_PASSWORD in .env}"
+      - "~ownattitude:product-detail-v1::*"
+      - "~ownattitude:product-detail-v1-generation::*"
+      - "~ownattitude:product-category-v1::*"
+      - "~ownattitude:product-list-v1::*"
+      - "~ownattitude:rate-limit:v1:*"
+      - "resetchannels"
+      - "-@all"
+      - "+get"
+      - "+set"
+      - "+del"
+      - "+psetex"
+      - "+eval"
+      - "+time"
+      - "+info"
+      - "+client|setinfo"
 
   postgres:
     image: postgres:17-alpine
@@ -47,9 +90,6 @@ services:
       POSTGRES_DB: eshop
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-
-    ports:
-      - "5432:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -66,10 +106,6 @@ services:
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin123
-
-    ports:
-      - "9000:9000" # S3 API
-      - "9001:9001" # MinIO web interface
 
     volumes:
       - minio_data:/data
@@ -91,6 +127,8 @@ volumes:
   minio_data:
 
 networks:
+  default:
+    internal: true
   proxy:
     ipam:
       config:
