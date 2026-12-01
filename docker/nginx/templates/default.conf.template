@@ -10,12 +10,32 @@ upstream shop_backend {
 
 server {
   listen 80;
-  server_name localhost;
 
   access_log /dev/stdout shop;
   error_log /dev/stderr warn;
 
+  location / {
+    return 301 https://$host$request_uri;
+  }
+
+  location /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+  }
+}
+
+server {
+  listen 443 ssl;
+  server_name  ${DOMAIN};
+
+  http2 on;
+ 
+  access_log /dev/stdout shop;
+  error_log /dev/stderr warn;
+
   client_max_body_size 12m;
+
+  ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
 
   location / {
     add_header X-Upstream $upstream_addr always;
