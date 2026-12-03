@@ -3,14 +3,35 @@ services:
     build: .
     restart: unless-stopped
     environment:
+      #JWT_SECRET
+      JWT_SECRET: ${JWT_SECRET}
+      
+      #POSTGRES_DB
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/eshop
-      S3_ENDPOINT: http://minio:9000
-      STRIPE_SUCCESS_URL: https://${DOMAIN:?set DOMAIN in .env}/checkout/success
-      STRIPE_CANCEL_URL: https://${DOMAIN:?set DOMAIN in .env}/checkout/cancel
+      DB_DATASOURCE_USERNAME: ${DB_DATASOURCE_USERNAME}
+      DB_DATASOURCE_PASSWORD: ${DB_DATASOURCE_PASSWORD} 
+      
+      #S3
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS}
+
+      #REDIS
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_USERNAME: shop-app
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_APP_PASSWORD:?set REDIS_APP_PASSWORD in .env}
-      SPRING_CACHE_TYPE: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_APP_PASSWORD}
+      SPRING_CACHE_TYPE: redis     
+      
+      #STRIPE
+      STRIPE_SHIPPING_COUNTRIES: ${STRIPE_SHIPPING_COUNTRIES}
+      STRIPE_API_KEY: ${STRIPE_API_KEY}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      STRIPE_SUCCESS_URL: https://${DOMAIN}/checkout/success
+      STRIPE_CANCEL_URL: https://${DOMAIN}/checkout/cancel 
+
       SERVER_FORWARD_HEADERS_STRATEGY: native
       SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: 172.30.248.2/32
     networks:
@@ -21,6 +42,8 @@ services:
         condition: service_started
       minio-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
 
   nginx:
     image: nginx:stable-alpine
@@ -37,7 +60,7 @@ services:
       proxy:
         ipv4_address: 172.30.248.2
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      DOMAIN: ${DOMAIN}
 
   certbot:
     image: certbot/certbot
@@ -62,7 +85,7 @@ services:
       - "shop-app"
       - "reset"
       - "on"
-      - ">${REDIS_APP_PASSWORD:?set REDIS_APP_PASSWORD in .env}"
+      - ">${REDIS_APP_PASSWORD}"
       - "~ownattitude:product-detail-v1::*"
       - "~ownattitude:product-detail-v1-generation::*"
       - "~ownattitude:product-category-v1::*"
@@ -87,9 +110,9 @@ services:
     restart: unless-stopped
 
     environment:
-      POSTGRES_DB: eshop
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      DB_DATASOURCE_USERNAME: ${DB_DATASOURCE_USERNAME}
+      DB_DATASOURCE_PASSWORD: ${DB_DATASOURCE_PASSWORD}
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -104,8 +127,8 @@ services:
     command: server /data --console-address ":9001"
 
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin123
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
 
     volumes:
       - minio_data:/data
@@ -118,7 +141,7 @@ services:
       - minio
     entrypoint: >
       /bin/sh -c "
-      until mc alias set local http://minio:9000 minioadmin minioadmin123; do sleep 1; done;
+      until mc alias set local http://minio:9000 ${S3_ACCESS_KEY} ${S3_SECRET_KEY}; do sleep 1; done;
       mc mb --ignore-existing local/product-images;
       "
 
