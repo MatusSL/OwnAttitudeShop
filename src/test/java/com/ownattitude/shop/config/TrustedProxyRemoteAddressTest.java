@@ -34,13 +34,19 @@ class TrustedProxyRemoteAddressTest {
     void bootTrustsOnlyMeasuredNginxPeerAndUsesNginxAddressNotSuppliedForwardedAddress() throws Exception {
         int port = availablePort();
         org.testcontainers.Testcontainers.exposeHostPorts(port);
-        String nginxConf = Files.readString(Path.of("docker/nginx/default.conf"))
-                .replace("server app:8080;", "server host.testcontainers.internal:" + port + ";")
-                .replace("add_header X-Upstream $upstream_addr always;",
-                        "add_header X-Upstream $upstream_addr always;\n    add_header X-Nginx-Remote-Addr $remote_addr always;");
+        // The 443 server block is tested over plain HTTP: TLS is irrelevant to the forwarded-header behavior.
+        String nginxConf = Files.readString(Path.of("docker/nginx/templates/default.conf.template"));
+        nginxConf = replaceRequired(nginxConf, "server app:8080;", "server host.testcontainers.internal:" + port + ";");
+        nginxConf = replaceRequired(nginxConf, "listen 443 ssl;", "listen 443;");
+        nginxConf = replaceRequired(nginxConf, "http2 on;", "");
+        nginxConf = replaceRequired(nginxConf, "ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;", "");
+        nginxConf = replaceRequired(nginxConf, "ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;", "");
+        nginxConf = replaceRequired(nginxConf, "${DOMAIN}", "localhost");
+        nginxConf = replaceRequired(nginxConf, "add_header X-Upstream $upstream_addr always;",
+                "add_header X-Upstream $upstream_addr always;\n    add_header X-Nginx-Remote-Addr $remote_addr always;");
 
         try (GenericContainer<?> nginx = new GenericContainer<>(DockerImageName.parse("nginx:stable-alpine"))
-                .withExposedPorts(80)
+                .withExposedPorts(443)
                 .withCopyToContainer(Transferable.of(nginxConf.getBytes(StandardCharsets.UTF_8), 0644),
                         "/etc/nginx/conf.d/default.conf")) {
             nginx.start();
@@ -92,10 +98,15 @@ class TrustedProxyRemoteAddressTest {
 
     private static HttpResponse<String> proxiedAddress(GenericContainer<?> nginx) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(
-                        "http://" + nginx.getHost() + ":" + nginx.getMappedPort(80) + "/address"))
+                        "http://" + nginx.getHost() + ":" + nginx.getMappedPort(443) + "/address"))
                 .header("X-Forwarded-For", "198.51.100.77")
                 .GET().build();
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String replaceRequired(String text, String target, String replacement) {
+        assertThat(text).as("nginx template no longer contains: " + target).contains(target);
+        return text.replace(target, replacement);
     }
 
     private static int availablePort() throws IOException {
