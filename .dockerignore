@@ -1,0 +1,13 @@
+# Secrets
+.env
+.env.*
+certbot/
+
+# Build output and VCS
+target/
+.git/
+
+# IDE
+.idea/
+.vscode/
+*.iml
