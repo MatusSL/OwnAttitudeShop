@@ -8,7 +8,6 @@ import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,7 +17,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class ProductDto {
     private UUID id;
-    private List<ProductImageDto> images = new ArrayList<>();
+    private List<ProductImageDto> images;
     private String name;
     private BigDecimal price;
     private ProductSize size;
