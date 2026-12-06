@@ -2,6 +2,7 @@ package com.ownattitude.shop.config;
 
 import com.ownattitude.shop.filter.AuthRateLimitFilter;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
+import com.ownattitude.shop.security.AuthEntryPoint;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +24,7 @@ public class SecurityConfig {
     private final JwtAuthentificationFilter jwtAuthFilter;
     private final AuthenticationProvider authProvider;
     private final IRateLimitService rateLimitService;
+    private final AuthEntryPoint authEntryPoint;
 
     @Value("${api.prefix}")
     private String apiPrefix;
@@ -69,6 +71,9 @@ public class SecurityConfig {
             )
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            )
+            .exceptionHandling(e ->
+                e.authenticationEntryPoint(authEntryPoint)
             )
             .authenticationProvider(authProvider)
 
