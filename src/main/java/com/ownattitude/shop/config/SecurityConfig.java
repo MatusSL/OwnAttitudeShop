@@ -52,6 +52,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
                 .hasAuthority("ADMIN")
 
+                .requestMatchers(HttpMethod.PUT, "/api/v1/products/**")
+                .hasAuthority("ADMIN")
+
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
                 .hasAuthority("ADMIN")
 
