@@ -1,6 +1,8 @@
 package com.ownattitude.shop.controller;
 
 import com.ownattitude.shop.config.SecurityConfig;
+import com.ownattitude.shop.security.AuthEntryPoint;
+import com.ownattitude.shop.security.JsonAccessDeniedHandler;
 import com.ownattitude.shop.service.jwt.JwtService;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import org.junit.jupiter.api.Test;
@@ -14,17 +16,24 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = StorefrontController.class, properties = "api.prefix=/api/v1")
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, AuthEntryPoint.class, JsonAccessDeniedHandler.class})
 class StorefrontControllerTest {
-    @Autowired private MockMvc mvc;
-    @MockitoBean private JwtService jwtService;
-    @MockitoBean private UserDetailsService userDetailsService;
-    @MockitoBean private AuthenticationProvider authenticationProvider;
-    @MockitoBean private IRateLimitService rateLimitService;
+    @Autowired
+    private MockMvc mvc;
+    @MockitoBean
+    private JwtService jwtService;
+    @MockitoBean
+    private UserDetailsService userDetailsService;
+    @MockitoBean
+    private AuthenticationProvider authenticationProvider;
+    @MockitoBean
+    private IRateLimitService rateLimitService;
 
     @ParameterizedTest
     @ValueSource(strings = {"/index.html", "/styles.css", "/app.js"})
@@ -41,8 +50,8 @@ class StorefrontControllerTest {
 
     @Test
     void accountAndAdminEndpointsRemainProtected() throws Exception {
-        mvc.perform(get("/api/v1/cart")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/cart")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/products").contentType("application/json").content("{}"))
-            .andExpect(status().isForbidden());
+            .andExpect(status().isUnauthorized());
     }
 }

@@ -5,6 +5,8 @@ import com.ownattitude.shop.entity.User;
 import com.ownattitude.shop.enums.WebhookStage;
 import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
+import com.ownattitude.shop.security.AuthEntryPoint;
+import com.ownattitude.shop.security.JsonAccessDeniedHandler;
 import com.ownattitude.shop.service.jwt.JwtService;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import com.ownattitude.shop.service.webhook.StripeWebhookService;
@@ -24,27 +26,37 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 import java.util.UUID;
 
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Endpoint contract with production security and a mocked webhook service.
+/**
+ * Endpoint contract with production security and a mocked webhook service.
  */
 @WebMvcTest(
     controllers = StripeWebhookController.class,
     properties = "api.prefix=/api/v1"
 )
-@Import({SecurityConfig.class, JwtAuthentificationFilter.class, ApiExceptionHandler.class})
+@Import({
+    SecurityConfig.class, JwtAuthentificationFilter.class, ApiExceptionHandler.class,
+    AuthEntryPoint.class, JsonAccessDeniedHandler.class
+})
 class StripeWebhookEndpointContractTest {
-    @Autowired private MockMvc mvc;
-    @MockitoBean private StripeWebhookService webhook;
-    @MockitoBean private JwtService jwt;
-    @MockitoBean private UserDetailsService users;
-    @MockitoBean private AuthenticationProvider authProvider;
-    @MockitoBean private IRateLimitService rateLimits;
+    @Autowired
+    private MockMvc mvc;
+    @MockitoBean
+    private StripeWebhookService webhook;
+    @MockitoBean
+    private JwtService jwt;
+    @MockitoBean
+    private UserDetailsService users;
+    @MockitoBean
+    private AuthenticationProvider authProvider;
+    @MockitoBean
+    private IRateLimitService rateLimits;
 
     @Test
     void stripeCanReachWebhookWithoutCustomerJwt() throws Exception {

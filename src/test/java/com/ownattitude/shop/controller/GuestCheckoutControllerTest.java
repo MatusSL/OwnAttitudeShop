@@ -5,6 +5,8 @@ import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.model.RateLimitResult;
 import com.ownattitude.shop.request.GuestCheckoutRequest;
+import com.ownattitude.shop.security.AuthEntryPoint;
+import com.ownattitude.shop.security.JsonAccessDeniedHandler;
 import com.ownattitude.shop.service.jwt.JwtService;
 import com.ownattitude.shop.service.order.GuestOrderService;
 import com.ownattitude.shop.service.payment.IPaymentService;
@@ -24,21 +26,34 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
-import static org.mockito.ArgumentMatchers.*;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = CheckoutController.class, properties = "api.prefix=/api/v1")
-@Import({SecurityConfig.class, JwtAuthentificationFilter.class, ApiExceptionHandler.class})
+@Import({
+    SecurityConfig.class, JwtAuthentificationFilter.class, ApiExceptionHandler.class,
+    AuthEntryPoint.class, JsonAccessDeniedHandler.class
+})
 class GuestCheckoutControllerTest {
-    @Autowired MockMvc mvc;
-    @MockitoBean IPaymentService payments;
-    @MockitoBean GuestOrderService orders;
-    @MockitoBean JwtService jwt;
-    @MockitoBean UserDetailsService users;
-    @MockitoBean AuthenticationProvider authProvider;
-    @MockitoBean IRateLimitService rateLimits;
+    @Autowired
+    MockMvc mvc;
+    @MockitoBean
+    IPaymentService payments;
+    @MockitoBean
+    GuestOrderService orders;
+    @MockitoBean
+    JwtService jwt;
+    @MockitoBean
+    UserDetailsService users;
+    @MockitoBean
+    AuthenticationProvider authProvider;
+    @MockitoBean
+    IRateLimitService rateLimits;
     UUID key = UUID.randomUUID();
     UUID productId = UUID.randomUUID();
 
@@ -72,7 +87,8 @@ class GuestCheckoutControllerTest {
         verifyNoInteractions(orders, payments);
     }
 
-    @ParameterizedTest @ValueSource(strings = {"null", "0", "-1", "1000", "1.5"})
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "0", "-1", "1000", "1.5"})
     void invalidQuantitiesReturnBadRequest(String quantity) throws Exception {
         mvc.perform(post("/api/v1/checkout/guest").header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
