@@ -9,6 +9,7 @@ import com.ownattitude.shop.response.ProductResponse;
 import com.ownattitude.shop.service.jwt.JwtService;
 import com.ownattitude.shop.service.product.IProductService;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.MalformedJwtException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -136,6 +137,22 @@ class SecurityErrorResponsesTest {
             .andExpect(jsonPath("$.message").value("Authentication required"));
 
         verifyNoInteractions(products);
+    }
+
+    @Test
+    void expiredTokenOnPublicEndpointGets200() throws Exception {
+        String token = "token";
+        when(jwt.extractUsername(token)).thenThrow(new ExpiredJwtException(null, null, null));
+
+        var res = ProductResponse.builder().page(-1).build();
+        when(products.getAllProducts(anyInt(), anyInt())).thenReturn(res);
+
+        mvc.perform(get(ENDPOINT)
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.message").value("success"))
+            .andExpect(jsonPath("$.data.page").value(-1));
     }
 
     @Test
