@@ -92,7 +92,7 @@ class JwtAuthentificationFilterTest {
     void noUserContinuesAsAnonymous() throws Exception {
         String token = Jwts.builder()
             .subject("a@b.c")
-            .expiration(new Date(System.currentTimeMillis() - 3_600_000))
+            .expiration(new Date(System.currentTimeMillis() + 3_600_000))
             .signWith(KEY)
             .compact();
 

@@ -2,6 +2,8 @@ package com.ownattitude.shop.config;
 
 import com.ownattitude.shop.filter.AuthRateLimitFilter;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
+import com.ownattitude.shop.security.AuthEntryPoint;
+import com.ownattitude.shop.security.JsonAccessDeniedHandler;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +25,8 @@ public class SecurityConfig {
     private final JwtAuthentificationFilter jwtAuthFilter;
     private final AuthenticationProvider authProvider;
     private final IRateLimitService rateLimitService;
+    private final AuthEntryPoint authEntryPoint;
+    private final JsonAccessDeniedHandler accessDeniedHandler;
 
     @Value("${api.prefix}")
     private String apiPrefix;
@@ -48,6 +52,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
                 .hasAuthority("ADMIN")
 
+                .requestMatchers(HttpMethod.PUT, "/api/v1/products/**")
+                .hasAuthority("ADMIN")
+
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
                 .hasAuthority("ADMIN")
 
@@ -69,6 +76,10 @@ public class SecurityConfig {
             )
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            )
+            .exceptionHandling(e -> e
+                .authenticationEntryPoint(authEntryPoint)
+                .accessDeniedHandler(accessDeniedHandler)
             )
             .authenticationProvider(authProvider)
 
