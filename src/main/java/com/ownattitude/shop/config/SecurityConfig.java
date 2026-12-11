@@ -7,6 +7,8 @@ import com.ownattitude.shop.security.JsonAccessDeniedHandler;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -71,6 +73,9 @@ public class SecurityConfig {
 
                 .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe")
                 .permitAll()
+
+                .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
+                .requestMatchers(EndpointRequest.toAnyEndpoint()).denyAll()
 
                 .anyRequest().authenticated()
             )

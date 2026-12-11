@@ -9,10 +9,12 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -131,12 +133,25 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse> handleUnexpected(Exception exception) {
+        if (exception instanceof ErrorResponse errorResponse) {
+            HttpStatusCode status = errorResponse.getStatusCode();
+
+            log.debug(
+                "Request rejected by Spring MVC, status={} type={}",
+                status.value(), exception.getClass().getSimpleName()
+            );
+            return ResponseEntity.status(status)
+                .body(new ApiResponse(
+                    null,
+                    HttpStatus.valueOf(status.value()).getReasonPhrase())
+                );
+        }
+
         log.error(
             "Unexpected exception occurred while processing request, status={}",
             HttpStatus.INTERNAL_SERVER_ERROR.value(),
             exception
         );
-
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
     }
 

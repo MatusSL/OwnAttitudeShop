@@ -74,8 +74,6 @@ services:
       - ./certbot/www:/var/www/certbot
   redis:
     image: redis:8-alpine
-    # ACL rule mirrors docs/redis-production.md. `default off` disables the
-    # passwordless default user; without it the password would protect nothing.
     command:
       - "redis-server"
       - "--user"
