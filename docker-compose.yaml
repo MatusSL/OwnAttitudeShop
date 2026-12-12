@@ -9,7 +9,7 @@ services:
       #POSTGRES_DB
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/eshop
       DB_DATASOURCE_USERNAME: ${DB_DATASOURCE_USERNAME}
-      DB_DATASOURCE_PASSWORD: ${DB_DATASOURCE_PASSWORD} 
+      DB_DATASOURCE_PASSWORD: ${DB_DATASOURCE_PASSWORD}
       
       #S3
       S3_BUCKET: ${S3_BUCKET}
@@ -23,14 +23,14 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_USERNAME: shop-app
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_APP_PASSWORD}
-      SPRING_CACHE_TYPE: redis     
+      SPRING_CACHE_TYPE: redis
       
       #STRIPE
       STRIPE_SHIPPING_COUNTRIES: ${STRIPE_SHIPPING_COUNTRIES}
       STRIPE_API_KEY: ${STRIPE_API_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
       STRIPE_SUCCESS_URL: https://${DOMAIN}/checkout/success
-      STRIPE_CANCEL_URL: https://${DOMAIN}/checkout/cancel 
+      STRIPE_CANCEL_URL: https://${DOMAIN}/checkout/cancel
 
       SERVER_FORWARD_HEADERS_STRATEGY: native
       SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: 172.30.248.2/32
@@ -39,7 +39,7 @@ services:
       - proxy
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
       minio-init:
         condition: service_completed_successfully
       redis:
@@ -48,7 +48,7 @@ services:
   nginx:
     image: nginx:stable-alpine
     restart: unless-stopped
-    ports: 
+    ports:
       - "80:80"
       - "443:443"
     volumes:
@@ -106,6 +106,12 @@ services:
     stop_grace_period: 60s
     container_name: eshop-postgres
     restart: unless-stopped
+    healthcheck:
+      test: pg_isready -h localhost
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 80s
 
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
