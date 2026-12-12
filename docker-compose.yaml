@@ -43,7 +43,7 @@ services:
       minio-init:
         condition: service_completed_successfully
       redis:
-        condition: service_started
+        condition: service_healthy
 
   nginx:
     image: nginx:stable-alpine
@@ -99,6 +99,12 @@ services:
       - "+time"
       - "+info"
       - "+client|setinfo"
+      - "+ping"
+    healthcheck:
+      test: redis-cli --user shop-app --pass ${REDIS_APP_PASSWORD} ping | grep PONG
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   postgres:
     image: postgres:17-alpine
