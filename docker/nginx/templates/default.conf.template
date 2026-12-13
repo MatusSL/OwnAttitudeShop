@@ -11,6 +11,8 @@ upstream shop_backend {
 server {
   listen 80;
 
+  server_tokens off;
+
   access_log /dev/stdout shop;
   error_log /dev/stderr warn;
 
@@ -26,6 +28,13 @@ server {
 server {
   listen 443 ssl;
   server_name  ${DOMAIN};
+
+  server_tokens off;
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Content-Security-Policy "default-src 'self';" always;
 
   http2 on;
  
@@ -51,7 +60,6 @@ server {
   location /actuator          { return 404; }
 
   location / {
-    add_header X-Upstream $upstream_addr always;
     proxy_pass http://shop_backend;
 
     proxy_set_header Host $http_host;
