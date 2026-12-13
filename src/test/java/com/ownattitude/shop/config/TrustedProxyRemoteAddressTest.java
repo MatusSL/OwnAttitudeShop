@@ -37,13 +37,13 @@ class TrustedProxyRemoteAddressTest {
         // The 443 server block is tested over plain HTTP: TLS is irrelevant to the forwarded-header behavior.
         String nginxConf = Files.readString(Path.of("docker/nginx/templates/default.conf.template"));
         nginxConf = replaceRequired(nginxConf, "server app:8080;", "server host.testcontainers.internal:" + port + ";");
-        nginxConf = replaceRequired(nginxConf, "listen 443 ssl;", "listen 443;");
+        // Server level, so no location gains its own add_header and loses the inherited security headers.
+        nginxConf = replaceRequired(nginxConf, "listen 443 ssl;",
+            "listen 443;\n  add_header X-Nginx-Remote-Addr $remote_addr always;");
         nginxConf = replaceRequired(nginxConf, "http2 on;", "");
         nginxConf = replaceRequired(nginxConf, "ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;", "");
         nginxConf = replaceRequired(nginxConf, "ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;", "");
         nginxConf = replaceRequired(nginxConf, "${DOMAIN}", "localhost");
-        nginxConf = replaceRequired(nginxConf, "add_header X-Upstream $upstream_addr always;",
-            "add_header X-Upstream $upstream_addr always;\n    add_header X-Nginx-Remote-Addr $remote_addr always;");
 
         try (GenericContainer<?> nginx = new GenericContainer<>(DockerImageName.parse("nginx:stable-alpine"))
             .withExposedPorts(443)
