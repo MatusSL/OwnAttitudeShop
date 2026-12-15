@@ -35,3 +35,7 @@ build/
 ### Secrets ###
 .env
 certbot/
+
+
+### Postgres backups ###
+backups/
