@@ -2,10 +2,12 @@ package com.ownattitude.shop.security;
 
 import com.ownattitude.shop.config.SecurityConfig;
 import com.ownattitude.shop.controller.ProductController;
+import com.ownattitude.shop.controller.ProductImageController;
 import com.ownattitude.shop.dto.ProductDto;
 import com.ownattitude.shop.enums.ProductCategory;
 import com.ownattitude.shop.filter.JwtAuthentificationFilter;
 import com.ownattitude.shop.response.ProductResponse;
+import com.ownattitude.shop.service.image.IProductImageService;
 import com.ownattitude.shop.service.jwt.JwtService;
 import com.ownattitude.shop.service.product.IProductService;
 import com.ownattitude.shop.service.ratelimit.IRateLimitService;
@@ -37,7 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(controllers = ProductController.class, properties = "api.prefix=/api/v1")
+@WebMvcTest(controllers = {ProductController.class, ProductImageController.class}, properties = "api.prefix=/shop-api")
 @Import({
     SecurityConfig.class,
     JwtAuthentificationFilter.class,
@@ -52,6 +54,9 @@ class SecurityErrorResponsesTest {
     IProductService products;
 
     @MockitoBean
+    IProductImageService images;
+
+    @MockitoBean
     JwtService jwt;
 
     @MockitoBean
@@ -63,7 +68,7 @@ class SecurityErrorResponsesTest {
     @MockitoBean
     IRateLimitService rateLimits;
 
-    private static final String ENDPOINT = "/api/v1/products";
+    private static final String ENDPOINT = "/shop-api/products";
 
     static Stream<Arguments> adminWrites() {
         String item = ENDPOINT + "/" + UUID.randomUUID();
@@ -71,7 +76,8 @@ class SecurityErrorResponsesTest {
             Arguments.of(HttpMethod.POST, ENDPOINT),
             Arguments.of(HttpMethod.PUT, item),
             Arguments.of(HttpMethod.PATCH, item),
-            Arguments.of(HttpMethod.DELETE, item));
+            Arguments.of(HttpMethod.DELETE, item),
+            Arguments.of(HttpMethod.DELETE, item + "/images/" + UUID.randomUUID()));
     }
 
     @ParameterizedTest
@@ -96,7 +102,7 @@ class SecurityErrorResponsesTest {
             .andExpect(jsonPath("$.data").doesNotExist())
             .andExpect(jsonPath("$.message").value("Access denied"));
 
-        verifyNoInteractions(products);
+        verifyNoInteractions(products, images);
     }
 
     @Test
