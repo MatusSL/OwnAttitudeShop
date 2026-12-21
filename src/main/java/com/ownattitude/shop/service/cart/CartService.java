@@ -162,6 +162,7 @@ public class CartService implements ICartService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public void restoreCart(Cart cart) {
         if (cart == null) {
             return;
