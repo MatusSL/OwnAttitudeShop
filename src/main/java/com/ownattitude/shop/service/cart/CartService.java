@@ -14,6 +14,7 @@ import com.ownattitude.shop.repository.CartRepository;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CartService implements ICartService {
@@ -164,12 +166,28 @@ public class CartService implements ICartService {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void restoreCart(Cart cart) {
-        if (cart == null) {
+        if (cart == null || !cart.getStatus().canTransitionTo(CartStatus.ACTIVE)) {
             return;
         }
 
+        UUID userId = cart.getUser().getId();
+        userRepository.findByIdForUpdate(userId)
+            .orElseThrow(() -> new ResourceNotFoundException("User not found", "user", userId.toString()));
+
+        Optional<Cart> newCart = findActiveCartForUpdate(userId);
+        if (newCart.isPresent() && !newCart.get().getItems().isEmpty()) {
+            cart.setStatus(CartStatus.ABANDONED);
+            log.info("Cancelled checkout cart abandoned, cartId={}", cart.getId());
+            return;
+        }
+
+        if (newCart.isPresent()) {
+            newCart.get().setStatus(CartStatus.ABANDONED);
+            cartRepository.flush();
+        }
+
         cart.setStatus(CartStatus.ACTIVE);
-        cartRepository.save(cart);
+        log.info("Cancelled checkout cart restored, cartId={}", cart.getId());
     }
 
     @Override

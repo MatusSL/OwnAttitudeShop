@@ -10,7 +10,8 @@ public enum CartStatus {
     public boolean canTransitionTo(CartStatus target) {
         return switch (target) {
             case CHECKOUT_PENDING, CHECKED_OUT -> this == ACTIVE || this == CHECKOUT_PENDING;
-            case ACTIVE, ABANDONED -> false;
+            case ACTIVE -> this == CHECKOUT_PENDING;
+            case ABANDONED -> this == ACTIVE || this == CHECKOUT_PENDING;
         };
     }
 }

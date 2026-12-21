@@ -1,13 +1,13 @@
 package com.ownattitude.shop.service.order;
 
-import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.entity.Cart;
-import com.ownattitude.shop.enums.OrderStatus;
+import com.ownattitude.shop.entity.Order;
 import com.ownattitude.shop.enums.CheckoutOutcome;
+import com.ownattitude.shop.enums.OrderStatus;
 import com.ownattitude.shop.enums.WebhookStage;
-import com.ownattitude.shop.exceptions.WebhookException;
-import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.exceptions.OrderVerificationException;
+import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.model.StripeWebhookData;
 import com.ownattitude.shop.repository.OrderRepository;
 import com.ownattitude.shop.service.cart.CartService;
@@ -17,9 +17,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -86,7 +86,7 @@ class OrderWebhookApplicationTest {
             verifyNoInteractions(productService);
         } else {
             verify(productService).restoreStock(order);
-            verifyNoInteractions(cartService);
+            verify(cartService).restoreCart(order.getCart());
         }
     }
 
