@@ -17,6 +17,8 @@ public interface ICartService {
 
     void checkoutCart(Cart cart);
 
+    void restoreCart(Cart cart);
+
     Cart freezeForCheckout(UUID cartId);
 
     void removeFromCart(UUID userId, UUID productId);

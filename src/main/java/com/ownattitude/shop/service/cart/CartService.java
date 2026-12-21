@@ -162,6 +162,16 @@ public class CartService implements ICartService {
     }
 
     @Override
+    public void restoreCart(Cart cart) {
+        if (cart == null) {
+            return;
+        }
+
+        cart.setStatus(CartStatus.ACTIVE);
+        cartRepository.save(cart);
+    }
+
+    @Override
     @Transactional
     public void removeFromCart(UUID userId, UUID productId) {
         Cart cart = findActiveCartForUpdate(userId)

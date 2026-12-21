@@ -107,6 +107,7 @@ public class OrderService implements IOrderService {
         orderRepository.save(order);
 
         restoreStock(order);
+        cartService.restoreCart(order.getCart());
         log.debug("Successfully applied unsuccessful checkout to order={}", order.getId());
     }
 
