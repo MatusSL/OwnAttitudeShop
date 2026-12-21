@@ -106,7 +106,6 @@ public class OrderService implements IOrderService {
         order.setStatus(OrderStatus.CANCELLED);
         orderRepository.save(order);
 
-        // Cart before products, the same lock order as checkout, to avoid a deadlock.
         cartService.restoreCart(order.getCart());
         restoreStock(order);
         log.debug("Successfully applied unsuccessful checkout to order={}", order.getId());
