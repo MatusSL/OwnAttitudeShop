@@ -69,7 +69,7 @@ public class OrderService implements IOrderService {
             }
         } catch (RuntimeException cause) {
             throw new WebhookException("Failed to apply checkout during " + stage, stage, orderId,
-                    data.getEventId(), data.getSessionId(), cause);
+                data.getEventId(), data.getSessionId(), cause);
         }
     }
 
@@ -81,7 +81,7 @@ public class OrderService implements IOrderService {
 
         if (!orderStatus.canTransitionTo(OrderStatus.PAID)) {
             throw new IllegalStateException(
-                    "Paid checkout requires payment reconciliation");
+                "Paid checkout requires payment reconciliation");
         }
 
         updateOrderWithWebhookData(order, data);
@@ -134,8 +134,8 @@ public class OrderService implements IOrderService {
 
     private Order getOrderByIdForUpdate(UUID orderId) {
         return orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Failed to find order by id for update", "order", orderId.toString()));
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Failed to find order by id for update", "order", orderId.toString()));
     }
 
     @Override
@@ -190,12 +190,12 @@ public class OrderService implements IOrderService {
 
     private static OrderResponse getOrderResponse(Page<OrderDto> orderDtoPage) {
         return OrderResponse.builder()
-                .content(orderDtoPage.getContent())
-                .page(orderDtoPage.getNumber())
-                .size(orderDtoPage.getSize())
-                .totalElements(orderDtoPage.getTotalElements())
-                .totalPages(orderDtoPage.getTotalPages())
-                .build();
+            .content(orderDtoPage.getContent())
+            .page(orderDtoPage.getNumber())
+            .size(orderDtoPage.getSize())
+            .totalElements(orderDtoPage.getTotalElements())
+            .totalPages(orderDtoPage.getTotalPages())
+            .build();
     }
 
     private Order createPendingCartOrder(Cart cart, UUID idempotencyKey) {
@@ -213,22 +213,22 @@ public class OrderService implements IOrderService {
         if (data == null || order == null) {
             String missingInput = data == null ? "webhookData" : "order";
             throw new OrderVerificationException(
-                    "Missing required input", missingInput, "non-null", null);
+                "Missing required input", missingInput, "non-null", null);
         }
 
         if (!verifyOrderPrice(data, order)) {
             throw new OrderVerificationException(
-                    "Order amount mismatch", "amount", order.getTotal(), data.getAmount());
+                "Order amount mismatch", "amount", order.getTotal(), data.getAmount());
         }
 
         if (!verifyPaymentSessionId(data, order)) {
             throw new OrderVerificationException(
-                    "Order session mismatch", "sessionId", order.getPaymentSessionId(), data.getSessionId());
+                "Order session mismatch", "sessionId", order.getPaymentSessionId(), data.getSessionId());
         }
 
         if (!verifyCurrency(data, order)) {
             throw new OrderVerificationException(
-                    "Order currency mismatch", "currency", order.getCurrency(), data.getCurrency());
+                "Order currency mismatch", "currency", order.getCurrency(), data.getCurrency());
         }
     }
 
@@ -260,39 +260,39 @@ public class OrderService implements IOrderService {
         List<Order> orderPage = orderRepository.findAllByIdIn(uuidPage.getContent());
 
         Map<UUID, Order> ordersById = orderPage.stream()
-                .collect(Collectors.toMap(Order::getId, Function.identity()));
+            .collect(Collectors.toMap(Order::getId, Function.identity()));
 
         return uuidPage.map(id -> toDto(ordersById.get(id)));
     }
 
     private static void assignOrderItems(Cart cart, Order order) {
         cart.getItems()
-                .forEach(item -> {
-                    var product = item.getProduct();
+            .forEach(item -> {
+                var product = item.getProduct();
 
-                    order.addItem(
-                            OrderItem.builder()
-                                    .product(product)
-                                    .productName(product.getName())
-                                    .unitPrice(product.getPrice())
-                                    .quantity(item.getQuantity())
-                                    .build());
-                });
+                order.addItem(
+                    OrderItem.builder()
+                        .product(product)
+                        .productName(product.getName())
+                        .unitPrice(product.getPrice())
+                        .quantity(item.getQuantity())
+                        .build());
+            });
     }
 
     private Order createOrder(Cart cart, UUID idempotencyKey) {
         return Order.builder()
-                .user(cart.getUser())
-                .cart(cart)
-                .total(
-                        cart.getItems()
-                                .stream()
-                                .map(this::getCartItemValue)
-                                .reduce(BigDecimal::add)
-                                .orElse(BigDecimal.ZERO))
-                .idempotencyKey(idempotencyKey)
-                .currency("eur")
-                .build();
+            .user(cart.getUser())
+            .cart(cart)
+            .total(
+                cart.getItems()
+                    .stream()
+                    .map(this::getCartItemValue)
+                    .reduce(BigDecimal::add)
+                    .orElse(BigDecimal.ZERO))
+            .idempotencyKey(idempotencyKey)
+            .currency("eur")
+            .build();
     }
 
     private @NonNull BigDecimal getCartItemValue(CartItem item) {
@@ -301,27 +301,27 @@ public class OrderService implements IOrderService {
 
     private OrderItemDto toDto(OrderItem item) {
         return OrderItemDto.builder()
-                .id(item.getId())
-                .productId(item.getProduct().getId())
-                .productName(item.getProductName())
-                .unitPrice(item.getUnitPrice())
-                .quantity(item.getQuantity())
-                .build();
+            .id(item.getId())
+            .productId(item.getProduct().getId())
+            .productName(item.getProductName())
+            .unitPrice(item.getUnitPrice())
+            .quantity(item.getQuantity())
+            .build();
     }
 
     private OrderDto toDto(Order order) {
         return OrderDto.builder()
-                .id(order.getId())
-                .userDisplayName(order.getBuyerName())
-                .items(
-                        order.getItems()
-                                .stream()
-                                .map(this::toDto)
-                                .toList())
-                .status(order.getStatus())
-                .total(order.getTotal())
-                .currency(order.getCurrency())
-                .build();
+            .id(order.getId())
+            .userDisplayName(order.getBuyerName())
+            .items(
+                order.getItems()
+                    .stream()
+                    .map(this::toDto)
+                    .toList())
+            .status(order.getStatus())
+            .total(order.getTotal())
+            .currency(order.getCurrency())
+            .build();
     }
 
 }
