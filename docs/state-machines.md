@@ -20,7 +20,7 @@ PENDING_PAYMENT ┤
 |---|---|---|
 | created as `PENDING_PAYMENT` | `OrderService.createPendingCartOrder`, `GuestOrderService.findOrCreate` | stock reserved; account cart frozen |
 | → `PAID` | `OrderService.applyPaidCheckout` | buyer/shipping copied from Stripe; cart → `CHECKED_OUT` |
-| → `CANCELLED` | `OrderService.applyUnsuccessfulCheckout` | buyer/shipping copied; stock restored |
+| → `CANCELLED` | `OrderService.applyUnsuccessfulCheckout` | buyer/shipping copied; stock restored; cart → `ACTIVE` or `ABANDONED` |
 | same status again | both apply methods | no-op (duplicate webhook) |
 | anything else | both apply methods | `IllegalStateException` → `WebhookException` → HTTP 500 → event claim rolled back → Stripe retries |
 
@@ -45,28 +45,30 @@ keeps its stock reserved forever (documented in `guest-checkout.md`).
 
 ```
 ACTIVE ──checkout──▶ CHECKOUT_PENDING ──order PAID──▶ CHECKED_OUT
-  │                   ↺ re-freeze on retry
-  └──────────order PAID (legacy, pre-V11 orders)────▶ CHECKED_OUT
-ABANDONED: in the DB enum, never set.
+  │                   ├──order CANCELLED, no new cart or an empty one──▶ ACTIVE
+  │                   └──order CANCELLED, new cart has items──▶ ABANDONED
+  ├──────────order PAID (legacy, pre-V11 orders)────▶ CHECKED_OUT
+  └──────────empty, replaced by the restored cart───▶ ABANDONED
 ```
+
+A frozen cart cannot be frozen again, so a cart has at most one `PENDING_PAYMENT`
+order. A checkout that loses the race for the cart gets the winner's order if it
+used the same idempotency key, and an error otherwise
+(`StripePaymentService.getOrCreateOrder`).
 
 At most one `ACTIVE` cart per user (`uq_active_cart_per_user`). While a cart is
 `CHECKOUT_PENDING`, `addToCart` starts a **new** `ACTIVE` cart.
 `CartService.checkoutCart` is intentionally unguarded: payment is already
 captured and must never be rejected.
 
-**Known gap: a cancelled checkout strands the cart.** Nothing moves a cart out
-of `CHECKOUT_PENDING` when its order becomes `CANCELLED`. Effects:
+When an order becomes `CANCELLED`, `CartService.restoreCart` gives the frozen cart
+back to the user. Carts are never merged: if the user already has a new cart with
+items, it stays unchanged and the old cart's items are not returned. A cart that is
+no longer `CHECKOUT_PENDING` is left alone.
 
-- Back from Stripe on `/checkout/cancel`, the storefront shows "Your bag is
-  still here", but `loadBag` only reads the `ACTIVE` cart, so the account bag
-  is empty.
-- After the session expires, stock is restored but the items stay in a cart the
-  user can never see or check out again.
-
-The fix needs a product decision because the user may already have a new
-`ACTIVE` cart: merge the pending cart's items into it (recommended), or reactivate
-the pending cart only when no `ACTIVE` cart exists.
+**Known gap:** until the order is cancelled, the cart stays frozen. Back from
+Stripe on `/checkout/cancel`, the storefront shows "Your bag is still here", but
+`loadBag` only reads the `ACTIVE` cart, so the account bag is empty.
 
 ### 3. Stripe event claim — `processed_stripe_events`
 

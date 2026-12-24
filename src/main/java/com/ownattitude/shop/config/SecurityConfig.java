@@ -39,6 +39,8 @@ public class SecurityConfig {
         var rateLimitFilter =
             new AuthRateLimitFilter(rateLimitService, apiPrefix);
 
+        String catalogPaths = apiPrefix + "/products/**";
+
         return http
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
@@ -48,19 +50,19 @@ public class SecurityConfig {
                 .permitAll()
 
                 // ----- /products/ -----
-                .requestMatchers(HttpMethod.GET, "/api/v1/products/**")
+                .requestMatchers(HttpMethod.GET, catalogPaths)
                 .permitAll()
 
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/**")
+                .requestMatchers(HttpMethod.POST, catalogPaths)
                 .hasAuthority("ADMIN")
 
-                .requestMatchers(HttpMethod.PUT, "/api/v1/products/**")
+                .requestMatchers(HttpMethod.PUT, catalogPaths)
                 .hasAuthority("ADMIN")
 
-                .requestMatchers(HttpMethod.PATCH, "/api/v1/products/**")
+                .requestMatchers(HttpMethod.PATCH, catalogPaths)
                 .hasAuthority("ADMIN")
 
-                .requestMatchers(HttpMethod.DELETE, "/api/v1/products/**")
+                .requestMatchers(HttpMethod.DELETE, catalogPaths)
                 .hasAuthority("ADMIN")
 
                 // ----- /auth/ -----

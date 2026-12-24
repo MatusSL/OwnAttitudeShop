@@ -4,6 +4,7 @@ import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.CartUnavailableException;
 import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.service.cart.CartService;
@@ -174,6 +175,8 @@ public class StripePaymentService implements IPaymentService {
         validateCart(cart, userId);
         try {
             return orderService.findOrCreateOrder(cart, idempotencyKey);
+        } catch (CartUnavailableException cause) {
+            return recoverCheckoutOrder(userId, idempotencyKey, "Cart is already being checked out", cause);
         } catch (DataIntegrityViolationException cause) {
             if (!isOrderIdempotencyConflict(cause)) {
                 throw new CheckoutException(

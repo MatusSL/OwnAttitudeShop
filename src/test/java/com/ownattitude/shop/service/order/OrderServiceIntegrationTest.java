@@ -3,6 +3,7 @@ package com.ownattitude.shop.service.order;
 import com.ownattitude.shop.dto.OrderDto;
 import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.*;
+import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.exceptions.WebhookException;
 import com.ownattitude.shop.model.StripeWebhookData;
@@ -43,10 +44,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -248,18 +246,191 @@ class OrderServiceIntegrationTest {
         return order;
     }
 
-    private Order orderWithRepeatedProduct(Cart cart, int additionalQuantity) {
-        Order saved = service.findOrCreateOrder(cart, UUID.randomUUID());
-        return new TransactionTemplate(transactionManager).execute(tx -> {
-            Order managed = orders.findById(saved.getId()).orElseThrow();
-            OrderItem first = managed.getItems().getFirst();
-            managed.addItem(OrderItem.builder().product(first.getProduct())
-                .productName(first.getProductName()).unitPrice(first.getUnitPrice())
-                .quantity(additionalQuantity).build());
-            managed.setTotal(managed.getTotal().add(first.getUnitPrice()
-                .multiply(BigDecimal.valueOf(additionalQuantity))));
-            return orders.saveAndFlush(managed);
-        });
+    @Test
+    void cartExpiresAfterUnsuccessfulCheckout() {
+        Cart cart = cart(user(), "10.00", 2);
+        UUID userId = cart.getUser().getId();
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(cart, UUID.randomUUID());
+
+        String paymentSessionId = "test-session-payment-id";
+        order.setPaymentSessionId(paymentSessionId);
+        orders.saveAndFlush(order);
+
+        var data = StripeWebhookData.builder()
+            .sessionId(paymentSessionId)
+            .eventId("test-event")
+            .clientReferenceId(order.getId().toString())
+            .amount(new BigDecimal("20.00"))
+            .currency("eur")
+            .build();
+
+        service.applyCheckout(data, CheckoutOutcome.UNSUCCESSFUL);
+
+        Optional<Cart> optionalCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE);
+        assertThat(optionalCart).isPresent();
+
+        Cart cart1 = optionalCart.get();
+        assertThat(cart1.getId()).isEqualTo(cart.getId());
+        assertThat(cart1.getItems()).hasSize(1);
+        assertThat(cart1.getItems().getFirst().getQuantity()).isEqualTo(2);
+
+        Product product = cart1.getItems().getFirst().getProduct();
+        assertThat(product.getId()).isEqualTo(productId);
+        assertThat(product.getStock()).isEqualTo(100);
+
+        Order order1 = service.findByUserIdAndIdempotencyKey(userId, order.getIdempotencyKey()).orElseThrow();
+        assertThat(order1.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(order1.getItems().getFirst().getQuantity()).isEqualTo(2);
+    }
+
+    @Test
+    void cancelledCheckoutLeavesTheNewActiveCartUnchanged() {
+        Cart oldCart = cart(user(), "10.00", 2);
+        UUID userId = oldCart.getUser().getId();
+        UUID productId = oldCart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(oldCart, UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_new_cart");
+
+        // The old cart is frozen, so this starts a new active cart.
+        cartService.addToCart(userId, productId, 1);
+        UUID newCartId = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE).orElseThrow().getId();
+
+        service.applyCheckout(paidData(order, "evt_test_new_cart", "cs_test_new_cart"), CheckoutOutcome.UNSUCCESSFUL);
+
+        Cart activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE).orElseThrow();
+        assertThat(activeCart.getId()).isEqualTo(newCartId);
+        assertThat(activeCart.getItems()).hasSize(1);
+        assertThat(activeCart.getItems().getFirst().getProduct().getId()).isEqualTo(productId);
+        assertThat(activeCart.getItems().getFirst().getQuantity()).isEqualTo(1);
+
+        assertThat(cartRepository.findById(oldCart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.ABANDONED);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(100);
+    }
+
+    @Test
+    void cancelledCheckoutReplacesAnEmptyNewCartWithTheOldOne() {
+        Cart oldCart = cart(user(), "10.00", 2);
+        UUID userId = oldCart.getUser().getId();
+        UUID productId = oldCart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(oldCart, UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_empty_cart");
+
+        cartService.addToCart(userId, productId, 1);
+        cartService.removeFromCart(userId, productId);
+        UUID emptyCartId = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE).orElseThrow().getId();
+
+        // Another customer's active cart must not be involved.
+        Cart otherCart = cart(user(), "10.00", 1);
+
+        service.applyCheckout(paidData(order, "evt_test_empty_cart", "cs_test_empty_cart"), CheckoutOutcome.UNSUCCESSFUL);
+
+        Cart activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE).orElseThrow();
+        assertThat(activeCart.getId()).isEqualTo(oldCart.getId());
+        assertThat(activeCart.getItems().getFirst().getQuantity()).isEqualTo(2);
+        assertThat(cartRepository.findById(emptyCartId).orElseThrow().getStatus()).isEqualTo(CartStatus.ABANDONED);
+        assertThat(cartRepository.findById(otherCart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.ACTIVE);
+    }
+
+    @Test
+    void cancelledOrderMustNotReopenACartAlreadyPaidThroughAnotherOrder() {
+        Cart cart = cart(user(), "10.00", 2);
+        Order paidOrder = service.findOrCreateOrder(cart, UUID.randomUUID());
+        // Saved directly: checkout now refuses a second order for a frozen cart, but older data may contain one.
+        Order cancelledOrder = orders.saveAndFlush(unreservedOrder(cart, 2));
+        service.attachPaymentSessionId(paidOrder.getId(), "cs_test_paid");
+        service.attachPaymentSessionId(cancelledOrder.getId(), "cs_test_cancelled");
+
+        service.applyCheckout(paidData(paidOrder, "evt_test_paid", "cs_test_paid"), CheckoutOutcome.PAID);
+        service.applyCheckout(paidData(cancelledOrder, "evt_test_cancelled", "cs_test_cancelled"), CheckoutOutcome.UNSUCCESSFUL);
+
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.CHECKED_OUT);
+    }
+
+    @Test
+    void cancellationRacingAPaymentForTheSameCartKeepsItCheckedOut() throws Exception {
+        Cart cart = cart(user(), "10.00", 2);
+        Order paidOrder = service.findOrCreateOrder(cart, UUID.randomUUID());
+        // Saved directly: checkout now refuses a second order for a frozen cart, but older data may contain one.
+        Order cancelledOrder = orders.saveAndFlush(unreservedOrder(cart, 2));
+        service.attachPaymentSessionId(paidOrder.getId(), "cs_race_paid");
+        service.attachPaymentSessionId(cancelledOrder.getId(), "cs_race_cancelled");
+
+        runSecondWhileFirstIsUncommitted(
+            () -> {
+                service.applyCheckout(paidData(paidOrder, "evt_race_paid", "cs_race_paid"), CheckoutOutcome.PAID);
+                cartRepository.flush();
+            },
+            () -> service.applyCheckout(paidData(cancelledOrder, "evt_race_cancelled", "cs_race_cancelled"), CheckoutOutcome.UNSUCCESSFUL));
+
+        assertThat(cartRepository.findById(cart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.CHECKED_OUT);
+    }
+
+    @Test
+    void addToCartThatStartsFirstMakesTheCancellationWaitAndKeepsTheNewCart() throws Exception {
+        Cart oldCart = cart(user(), "10.00", 2);
+        UUID userId = oldCart.getUser().getId();
+        UUID productId = oldCart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(oldCart, UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_add_first");
+
+        runSecondWhileFirstIsUncommitted(
+            () -> cartService.addToCart(userId, productId, 1),
+            () -> service.applyCheckout(paidData(order, "evt_test_add_first", "cs_test_add_first"), CheckoutOutcome.UNSUCCESSFUL));
+
+        Cart activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE).orElseThrow();
+        assertThat(activeCart.getId()).isNotEqualTo(oldCart.getId());
+        assertThat(activeCart.getItems().getFirst().getQuantity()).isEqualTo(1);
+        assertThat(cartRepository.findById(oldCart.getId()).orElseThrow().getStatus()).isEqualTo(CartStatus.ABANDONED);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void addToCartDuringACancellationWaitsAndUsesTheRestoredCart() throws Exception {
+        Cart oldCart = cart(user(), "10.00", 2);
+        UUID userId = oldCart.getUser().getId();
+        UUID productId = oldCart.getItems().getFirst().getProduct().getId();
+        Order order = service.findOrCreateOrder(oldCart, UUID.randomUUID());
+        service.attachPaymentSessionId(order.getId(), "cs_test_cancel_first");
+
+        runSecondWhileFirstIsUncommitted(
+            () -> service.applyCheckout(paidData(order, "evt_test_cancel_first", "cs_test_cancel_first"), CheckoutOutcome.UNSUCCESSFUL),
+            () -> cartService.addToCart(userId, productId, 1));
+
+        Cart activeCart = cartRepository.findByUserIdAndStatus(userId, CartStatus.ACTIVE).orElseThrow();
+        assertThat(activeCart.getId()).isEqualTo(oldCart.getId());
+        assertThat(activeCart.getItems()).hasSize(1);
+        assertThat(activeCart.getItems().getFirst().getQuantity()).isEqualTo(3);
+        assertThat(cartRepository.findAllByUserId(userId)).hasSize(1);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    // Keeps the first transaction open until PostgreSQL reports the second one waiting for its lock.
+    private void runSecondWhileFirstIsUncommitted(Runnable first, Runnable second) throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<?> secondResult = new TransactionTemplate(transactionManager).execute(tx -> {
+                first.run();
+                Future<?> running = executor.submit(second);
+                awaitLockWait(running);
+                return running;
+            });
+            secondResult.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private void awaitLockWait(Future<?> running) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+            assertThat(running.isDone()).as("The second transaction must wait for the first").isFalse();
+            assertThat(System.nanoTime()).as("Timed out waiting for the second transaction to block").isLessThan(deadline);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }
     }
 
     @Test
@@ -412,12 +583,54 @@ class OrderServiceIntegrationTest {
     }
 
     @Test
-    void differentKeysForSameUserCreateIndependentOrders() {
-        Cart cart = cart(user(), "10.00", 1);
-        var first = service.findOrCreateOrder(cart, UUID.randomUUID());
-        var second = service.findOrCreateOrder(cart, UUID.randomUUID());
-        assertThat(first.getId()).isNotEqualTo(second.getId());
-        assertThat(orders.count()).isEqualTo(2);
+    void simultaneousCheckoutsWithDifferentKeysCreateOnlyOneOrderForTheCart() throws Exception {
+        Cart cart = cart(user(), "24.90", 2);
+        UUID userId = cart.getUser().getId();
+        UUID productId = cart.getItems().getFirst().getProduct().getId();
+
+        // Both tabs must read the ACTIVE cart before either is allowed to freeze it.
+        var barrier = new CyclicBarrier(2);
+        CartService cartServiceWithControlledTiming = mock(CartService.class,
+            org.mockito.AdditionalAnswers.delegatesTo(cartService));
+        doAnswer(call -> {
+            Cart active = cartService.getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
+            await(barrier);
+            return active;
+        }).when(cartServiceWithControlledTiming).getCartByUserIdAndStatus(userId, CartStatus.ACTIVE);
+
+        var stripe = mock(StripeClient.class, RETURNS_DEEP_STUBS);
+        Session session = new Session();
+        session.setId("cs_test_two_tabs");
+        session.setUrl("https://checkout.stripe.test/two-tabs");
+        when(stripe.v1().checkout().sessions().create(any(SessionCreateParams.class), any(RequestOptions.class)))
+            .thenReturn(session);
+        var payment = new StripePaymentService(stripe, cartServiceWithControlledTiming, service);
+        ReflectionTestUtils.setField(payment, "successUrl", "https://shop.example/success");
+        ReflectionTestUtils.setField(payment, "cancelUrl", "https://shop.example/cancel");
+
+        List<String> urls = new ArrayList<>();
+        List<Throwable> failures = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            try {
+                var tabs = List.of(
+                    pool.submit(() -> payment.startCheckout(userId, UUID.randomUUID())),
+                    pool.submit(() -> payment.startCheckout(userId, UUID.randomUUID())));
+                for (var tab : tabs) {
+                    try {
+                        urls.add(tab.get(15, TimeUnit.SECONDS));
+                    } catch (ExecutionException failure) {
+                        failures.add(failure.getCause());
+                    }
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        assertThat(urls).containsExactly("https://checkout.stripe.test/two-tabs");
+        assertThat(failures).singleElement().isInstanceOf(CheckoutException.class);
+        assertThat(orders.count()).isEqualTo(1);
+        assertThat(products.findById(productId).orElseThrow().getStock()).isEqualTo(98);
     }
 
     @Test
@@ -434,7 +647,7 @@ class OrderServiceIntegrationTest {
     void attachmentIsCommittedAndDuplicateSessionRollsBackOnlySecondAttachment() {
         Cart cart = cart(user(), "10.00", 1);
         Order first = service.findOrCreateOrder(cart, UUID.randomUUID());
-        Order second = service.findOrCreateOrder(cart, UUID.randomUUID());
+        Order second = orders.saveAndFlush(unreservedOrder(cart, 1));
         service.attachPaymentSessionId(first.getId(), "cs_test_unique");
         assertThatThrownBy(() -> service.attachPaymentSessionId(second.getId(), "cs_test_unique"))
             .isInstanceOf(DataIntegrityViolationException.class);
@@ -464,8 +677,8 @@ class OrderServiceIntegrationTest {
         Cart firstCart = cart(first, "10.00", 1);
         Cart secondCart = cart(second, "20.00", 1);
         Order paid = service.findOrCreateOrder(firstCart, UUID.randomUUID());
-        Order pending = service.findOrCreateOrder(firstCart, UUID.randomUUID());
-        Order cancelled = service.findOrCreateOrder(firstCart, UUID.randomUUID());
+        Order pending = orders.saveAndFlush(unreservedOrder(firstCart, 1));
+        Order cancelled = orders.saveAndFlush(unreservedOrder(firstCart, 1));
         Order otherUsersPaid = service.findOrCreateOrder(secondCart, UUID.randomUUID());
         status(paid, OrderStatus.PAID);
         status(cancelled, OrderStatus.CANCELLED);
@@ -482,7 +695,7 @@ class OrderServiceIntegrationTest {
         Cart cart = cart(user(), "10.00", 1);
         List<UUID> ids = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
-            Order saved = orderWithRepeatedProduct(cart, 2);
+            Order saved = orders.saveAndFlush(unreservedOrder(cart, 1, 2));
             status(saved, OrderStatus.PAID);
             ids.add(saved.getId());
         }

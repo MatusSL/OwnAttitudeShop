@@ -4,8 +4,10 @@ import com.ownattitude.shop.entity.*;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.enums.CheckoutStage;
 import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.CartUnavailableException;
 import com.ownattitude.shop.exceptions.CheckoutException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
+import com.ownattitude.shop.exceptions.StockUnavailableException;
 import com.ownattitude.shop.service.cart.CartService;
 import com.ownattitude.shop.service.order.OrderService;
 import com.stripe.StripeClient;
@@ -290,6 +292,26 @@ class StripePaymentServiceTest {
                 assertThat(exception.getCause()).isSameAs(failure);
                 assertThat(exception.getStage()).isEqualTo(CheckoutStage.ORDER_CREATION);
             });
+        verifyNoInteractions(stripeClient);
+    }
+
+    @Test
+    void cartFrozenByASameKeyRequestReusesItsOrder() throws Exception {
+        validNewCart();
+        when(orderService.findByUserIdAndIdempotencyKey(userId, key))
+            .thenReturn(Optional.empty(), Optional.of(order));
+        when(orderService.findOrCreateOrder(cart, key)).thenThrow(new CartUnavailableException("Cart frozen"));
+        success();
+        service.startCheckout(userId, key);
+        assertThat(params().getClientReferenceId()).isEqualTo(order.getId().toString());
+    }
+
+    @Test
+    void stockFailureIsNotTreatedAsAFrozenCart() {
+        validNewCart();
+        var failure = new StockUnavailableException("Cannot buy more than stock");
+        when(orderService.findOrCreateOrder(cart, key)).thenThrow(failure);
+        assertThatThrownBy(() -> service.startCheckout(userId, key)).isSameAs(failure);
         verifyNoInteractions(stripeClient);
     }
 
