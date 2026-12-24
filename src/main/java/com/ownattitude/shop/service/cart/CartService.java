@@ -8,11 +8,14 @@ import com.ownattitude.shop.entity.Product;
 import com.ownattitude.shop.entity.User;
 import com.ownattitude.shop.enums.CartStatus;
 import com.ownattitude.shop.exceptions.CartException;
+import com.ownattitude.shop.exceptions.CartUnavailableException;
 import com.ownattitude.shop.exceptions.ResourceNotFoundException;
 import com.ownattitude.shop.repository.CartItemRepository;
 import com.ownattitude.shop.repository.CartRepository;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -31,6 +34,7 @@ public class CartService implements ICartService {
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
     private final CartItemRepository cartItemRepository;
+    private final EntityManager entityManager;
 
     @Override
     @Transactional(readOnly = true)
@@ -166,7 +170,12 @@ public class CartService implements ICartService {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void restoreCart(Cart cart) {
-        if (cart == null || !cart.getStatus().canTransitionTo(CartStatus.ACTIVE)) {
+        if (cart == null) {
+            return;
+        }
+        
+        entityManager.refresh(cart, LockModeType.PESSIMISTIC_WRITE);
+        if (!cart.getStatus().canTransitionTo(CartStatus.ACTIVE)) {
             return;
         }
 

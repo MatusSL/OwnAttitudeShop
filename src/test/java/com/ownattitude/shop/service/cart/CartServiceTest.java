@@ -44,6 +44,9 @@ public class CartServiceTest {
     @Mock
     CartItemRepository cartItemRepository;
 
+    @Mock
+    EntityManager entityManager;
+
     private CartService cartService;
 
     @BeforeEach
@@ -52,7 +55,8 @@ public class CartServiceTest {
             cartRepository,
             userRepository,
             productRepository,
-            cartItemRepository
+            cartItemRepository,
+            entityManager
         );
     }
 
