@@ -45,12 +45,16 @@ keeps its stock reserved forever (documented in `guest-checkout.md`).
 
 ```
 ACTIVE ──checkout──▶ CHECKOUT_PENDING ──order PAID──▶ CHECKED_OUT
-  │                   ↺ re-freeze on retry
   │                   ├──order CANCELLED, no new cart or an empty one──▶ ACTIVE
   │                   └──order CANCELLED, new cart has items──▶ ABANDONED
   ├──────────order PAID (legacy, pre-V11 orders)────▶ CHECKED_OUT
   └──────────empty, replaced by the restored cart───▶ ABANDONED
 ```
+
+A frozen cart cannot be frozen again, so a cart has at most one `PENDING_PAYMENT`
+order. A checkout that loses the race for the cart gets the winner's order if it
+used the same idempotency key, and an error otherwise
+(`StripePaymentService.getOrCreateOrder`).
 
 At most one `ACTIVE` cart per user (`uq_active_cart_per_user`). While a cart is
 `CHECKOUT_PENDING`, `addToCart` starts a **new** `ACTIVE` cart.

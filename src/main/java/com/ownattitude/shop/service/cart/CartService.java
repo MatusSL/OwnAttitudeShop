@@ -144,12 +144,12 @@ public class CartService implements ICartService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Cart freezeForCheckout(UUID cartId) throws ResourceNotFoundException, IllegalStateException {
+    public Cart freezeForCheckout(UUID cartId) throws ResourceNotFoundException, CartUnavailableException {
         Cart cart = cartRepository.findByIdForUpdate(cartId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found", "cart", cartId.toString()));
 
         if (!cart.getStatus().canTransitionTo(CartStatus.CHECKOUT_PENDING)) {
-            throw new IllegalStateException("Cart is no longer available for checkout");
+            throw new CartUnavailableException("Cart is no longer available for checkout");
         }
 
         cart.setStatus(CartStatus.CHECKOUT_PENDING);
@@ -173,7 +173,7 @@ public class CartService implements ICartService {
         if (cart == null) {
             return;
         }
-        
+
         entityManager.refresh(cart, LockModeType.PESSIMISTIC_WRITE);
         if (!cart.getStatus().canTransitionTo(CartStatus.ACTIVE)) {
             return;

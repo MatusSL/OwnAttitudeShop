@@ -13,6 +13,7 @@ import com.ownattitude.shop.repository.CartItemRepository;
 import com.ownattitude.shop.repository.CartRepository;
 import com.ownattitude.shop.repository.ProductRepository;
 import com.ownattitude.shop.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

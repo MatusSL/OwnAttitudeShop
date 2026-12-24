@@ -31,7 +31,7 @@ class StatusTransitionTest {
     void cartTransitionsMatchTheCheckoutFlow() {
         Map<CartStatus, Set<CartStatus>> allowed = Map.of(
             CartStatus.ACTIVE, EnumSet.of(CartStatus.CHECKOUT_PENDING, CartStatus.CHECKED_OUT, CartStatus.ABANDONED),
-            CartStatus.CHECKOUT_PENDING, EnumSet.allOf(CartStatus.class),
+            CartStatus.CHECKOUT_PENDING, EnumSet.of(CartStatus.ACTIVE, CartStatus.CHECKED_OUT, CartStatus.ABANDONED),
             CartStatus.CHECKED_OUT, EnumSet.noneOf(CartStatus.class),
             CartStatus.ABANDONED, EnumSet.noneOf(CartStatus.class)
         );
